@@ -1,0 +1,525 @@
+import FormOrcamentoPublico from './FormOrcamentoPublico';
+import React, { useState, useEffect, useCallback } from 'react';
+import { supabase } from './supabaseClient';
+import { useNotificacao } from './Notificacao';
+import Login from './Login';
+import Dashboard from './Dashboard';
+import Clientes from './Clientes';
+import NovaSessao from './NovaSessao';
+import Estoque from './Estoque';
+import Financas from './Financas';
+import OrcamentoRapido from './OrcamentoRapido';
+import type { ClientePerfil, Produto, SessaoHistorico } from './types';
+
+type Aba = 'dashboard' | 'clientes' | 'sessao' | 'estoque' | 'financas' | 'orcamento';
+type ClienteFoco = {
+  nome: string;
+  estudio?: 'Baiersart' | 'Red Fox';
+  descricao?: string;
+};
+
+const FOTO_PRODUTO_PADRAO =
+  'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
+
+const TITULOS_ABA: Record<Aba, string> = {
+  dashboard: 'BaiersArt Studio',
+  clientes: 'Meus Clientes',
+  sessao: 'Registrar Trabalho',
+  estoque: 'Gestão de Estoque',
+  financas: 'Meu Dinheiro',
+  orcamento: 'Orçamento Rápido'
+};
+
+const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: string }) => {
+  const props = {
+    className,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const
+  };
+
+  switch (tipo) {
+    case 'inicio':
+      return (
+        <svg {...props}>
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+          <path d="M9 21v-6h6v6" />
+        </svg>
+      );
+    case 'clientes':
+      return (
+        <svg {...props}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case 'estoque':
+      return (
+        <svg {...props}>
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+          <path d="m3.3 7 8.7 5 8.7-5" />
+          <path d="M12 22V12" />
+        </svg>
+      );
+    case 'financas':
+      return (
+        <svg {...props}>
+          <line x1="12" y1="2" x2="12" y2="22" />
+          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+        </svg>
+      );
+    case 'raio':
+      return (
+        <svg {...props}>
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+      );
+    case 'mais':
+      return (
+        <svg {...props} strokeWidth={2.5}>
+          <line x1="12" y1="5" x2="12" y2="19" />
+          <line x1="5" y1="12" x2="19" y2="12" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+};
+
+const mapProduto = (p: any): Produto => ({
+  id: p.id,
+  nome: p.nome,
+  marca: p.marca || '',
+  categoria: p.categoria || 'Diversos',
+  quantidade: p.quantidade ?? 0,
+  minimo: p.minimo ?? 0,
+  medida: p.medida || 'unidades',
+  custoUnitario: Number(p.custo_unitario) || 0,
+  foto: p.foto || FOTO_PRODUTO_PADRAO,
+  lote: p.lote || '-',
+  validade: p.validade || '-'
+});
+
+const mapSessao = (s: any): SessaoHistorico => ({
+  id: s.id,
+  data: s.data,
+  estudio: s.estudio,
+  descricao: s.descricao,
+  regiao: s.regiao,
+  duracaoHoras: Number(s.duracao_horas) || 0,
+  valorTotal: Number(s.valor_total) || 0,
+  valorSinal: Number(s.valor_sinal) || 0,
+  valorRestante: Number(s.valor_restante) || 0,
+  custoMateriais: Number(s.custo_materiais) || 0,
+  lucroLiquido: Number(s.lucro_liquido) || 0,
+  foto: s.foto || '',
+  materiais: s.materiais || ''
+});
+
+const mapCliente = (c: any): ClientePerfil => ({
+  id: c.id,
+  nome: c.nome,
+  cpf: c.cpf || '-',
+  rg: c.rg || '',
+  nascimento: c.nascimento || '-',
+  sexo: c.sexo || '',
+  tipoSanguineo: c.tipo_sanguineo || 'Não informado',
+  comoConheceu: c.como_conheceu || '',
+  instagram: c.instagram || '',
+  telefone: c.telefone || '',
+  email: c.email || '',
+  cep: c.cep || '',
+  endereco: c.endereco || '',
+  bairro: c.bairro || '',
+  cidade: c.cidade || 'Curitiba/PR',
+  servico: c.servico || 'Tatuagem',
+  regiaoCorpo: c.regiao_corpo || '',
+  descricaoProcedimento: c.descricao_procedimento || '',
+  status: c.status || 'Orçamento Aberto',
+  tipo: c.tipo || 'novo',
+  orcamentoPendente: c.orcamento_pendente || undefined,
+  alertasSaude: c.alertas_saude || [],
+  respostasResumo: c.respostas_resumo || [],
+  assinaturaTipo: c.assinatura_tipo || 'Pendente de preenchimento',
+  assinaturaImg: c.assinatura_img || undefined,
+  sessoes: (c.sessoes || []).map(mapSessao)
+});
+
+export default function App() {
+  const { aviso } = useNotificacao();
+
+  const [origemRetorno, setOrigemRetorno] = useState<'financas' | null>(null);
+  const [sessaoAuth, setSessaoAuth] = useState<any>(null);
+  const [verificandoAuth, setVerificandoAuth] = useState(true);
+  const [userRole, setUserRole] = useState<'admin' | 'usuario'>('usuario');
+  const [abaAtiva, setAbaAtiva] = useState<Aba>('dashboard');
+  const [carregando, setCarregando] = useState(true);
+  const [clienteFoco, setClienteFoco] = useState<ClienteFoco | null>(null);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [clientes, setClientes] = useState<ClientePerfil[]>([]);
+
+  const isAdmin = userRole === 'admin';
+  const userId = sessaoAuth?.user?.id;
+
+  useEffect(() => {
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => setSessaoAuth(session))
+      .catch((err) => console.error('Erro ao verificar sessão:', err))
+      .finally(() => setVerificandoAuth(false));
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSessaoAuth(session);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    let ativo = true;
+    const carregarTudo = async () => {
+      setCarregando(true);
+      try {
+        const [perfilRes, prodRes, cliRes] = await Promise.all([
+          supabase.from('perfis').select('role').eq('id', userId).single(),
+          supabase.from('produtos').select('*').order('id', { ascending: true }),
+          supabase.from('clientes').select('*, sessoes(*)').order('id', { ascending: false })
+        ]);
+
+        if (!ativo) return;
+
+        setUserRole(perfilRes.data?.role === 'admin' ? 'admin' : 'usuario');
+        if (!prodRes.error && prodRes.data) setProdutos(prodRes.data.map(mapProduto));
+        if (!cliRes.error && cliRes.data) setClientes(cliRes.data.map(mapCliente));
+      } catch (err) {
+        console.error('Erro ao conectar com o Supabase:', err);
+      } finally {
+        if (ativo) setCarregando(false);
+      }
+    };
+
+    carregarTudo();
+    return () => {
+      ativo = false;
+    };
+  }, [userId]);
+
+  const navegarPara = useCallback((aba: Aba, limparFoco = true) => {
+    setOrigemRetorno(null);
+    if (limparFoco) setClienteFoco(null);
+    setAbaAtiva(aba);
+  }, []);
+
+  const registrarSessaoConcluida = async (
+    clienteId: number,
+    novaSessao: SessaoHistorico,
+    materiaisGastos: { [produtoId: number]: number }
+  ) => {
+    const { data: sessaoSalva } = await supabase
+      .from('sessoes')
+      .insert({
+        cliente_id: clienteId,
+        data: novaSessao.data,
+        estudio: novaSessao.estudio,
+        descricao: novaSessao.descricao,
+        regiao: novaSessao.regiao,
+        duracao_horas: novaSessao.duracaoHoras,
+        valor_total: novaSessao.valorTotal,
+        valor_sinal: novaSessao.valorSinal,
+        valor_restante: novaSessao.valorRestante,
+        custo_materiais: novaSessao.custoMateriais,
+        lucro_liquido: novaSessao.lucroLiquido,
+        foto: novaSessao.foto,
+        materiais: novaSessao.materiais
+      })
+      .select()
+      .single();
+
+    const sessaoFinal = sessaoSalva ? { ...novaSessao, id: sessaoSalva.id } : novaSessao;
+    const clienteAtual = clientes.find((c) => c.id === clienteId);
+    const totalSessoes = (clienteAtual?.sessoes.length || 0) + 1;
+    const novoStatus = `Cliente (${totalSessoes} ${totalSessoes === 1 ? 'tattoo' : 'tattoos'})`;
+
+    const produtosPorId = new Map(produtos.map((p) => [p.id, p]));
+    const updatesEstoque = Object.entries(materiaisGastos).flatMap(([prodIdStr, qtdGasta]) => {
+      if (qtdGasta <= 0) return [];
+      const prod = produtosPorId.get(Number(prodIdStr));
+      if (!prod) return [];
+      const novaQtd = Math.max(0, prod.quantidade - qtdGasta);
+      return [supabase.from('produtos').update({ quantidade: novaQtd }).eq('id', prod.id)];
+    });
+
+    await Promise.all([
+      supabase
+        .from('clientes')
+        .update({ tipo: 'fidelizado', status: novoStatus, orcamento_pendente: null })
+        .eq('id', clienteId),
+      ...updatesEstoque
+    ]);
+
+    setClientes((prev) =>
+      prev.map((cli) =>
+        cli.id === clienteId
+          ? {
+              ...cli,
+              tipo: 'fidelizado',
+              status: novoStatus,
+              orcamentoPendente: undefined,
+              sessoes: [sessaoFinal, ...cli.sessoes]
+            }
+          : cli
+      )
+    );
+
+    if (updatesEstoque.length > 0) {
+      setProdutos((prev) =>
+        prev.map((prod) => {
+          const qtdGasta = materiaisGastos[prod.id] || 0;
+          return qtdGasta > 0
+            ? { ...prod, quantidade: Math.max(0, prod.quantidade - qtdGasta) }
+            : prod;
+        })
+      );
+    }
+  };
+
+  const registrarOrcamentoLead = async (dados: any) => {
+    const orcamentoObj = {
+      valor: dados.valor,
+      estudio: dados.estudio,
+      descricao: dados.descricao,
+      data: new Date().toLocaleDateString('pt-BR')
+    };
+
+    const statusInicial = dados.aprovadoComSinal ? 'Agendado (Sinal Pago)' : 'Orçamento Aberto';
+
+    const { data, error } = await supabase
+      .from('clientes')
+      .insert({
+        nome: dados.nome,
+        cpf: '-',
+        nascimento: '-',
+        tipo_sanguineo: 'Não informado',
+        instagram: dados.instagram || '@lead',
+        telefone: dados.whatsapp || '(41) 99999-0000',
+        email: '-',
+        cidade: 'Curitiba/PR',
+        status: statusInicial,
+        tipo: 'novo',
+        orcamento_pendente: orcamentoObj,
+        alertas_saude: [],
+        respostas_resumo: [],
+        assinatura_tipo: 'Pendente de preenchimento'
+      })
+      .select()
+      .single();
+
+    if (error) {
+      aviso(`Erro ao salvar no banco: ${error.message}`, 'erro');
+      return;
+    }
+
+    setClientes((prev) => [mapCliente({ ...data, sessoes: [] }), ...prev]);
+    navegarPara('clientes', false);
+  };
+
+  const abrirSessaoComAgendamento = (dados?: ClienteFoco) => {
+    setOrigemRetorno(null);
+    setClienteFoco(dados || null);
+    setAbaAtiva('sessao');
+  };
+
+  const abrirFichaClientePorNome = (nome?: string) => {
+    setClienteFoco(nome ? { nome } : null);
+    setAbaAtiva('clientes');
+  };
+  
+  if (new URLSearchParams(window.location.search).has('orcamento')) {
+    return <FormOrcamentoPublico />;
+  }
+  if (verificandoAuth) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center text-gray-400 text-sm antialiased">
+        Verificando acesso...
+      </div>
+    );
+  }
+
+  if (!sessaoAuth) {
+    return <Login />;
+  }
+
+  const classeBotaoNav = (aba: Aba) =>
+    `flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${
+      abaAtiva === aba ? 'text-blue-600 font-bold' : 'text-gray-400 hover:text-gray-600'
+    }`;
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-gray-900 antialiased">
+      <header className="bg-white/95 backdrop-blur-md border-b border-gray-200 sticky top-0 z-10 shadow-sm">
+        <div className="max-w-5xl mx-auto w-full px-4 md:px-6 py-4 flex justify-between items-center">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-orange-100 text-orange-600 rounded-full flex items-center justify-center font-bold text-lg">
+              BA
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-gray-800 tracking-tight leading-none">
+                {TITULOS_ABA[abaAtiva]}
+              </h1>
+              <span className="text-[10px] font-bold text-green-600 flex items-center gap-1.5 mt-1">
+                <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[9px] uppercase ${
+                    isAdmin ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {isAdmin ? 'Admin' : 'Usuário'}
+                </span>
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navegarPara('orcamento', false)}
+              className="flex items-center gap-1.5 text-sm font-semibold text-blue-600 bg-blue-50 px-4 py-2 rounded-full border border-blue-200 hover:bg-blue-100 transition-colors"
+            >
+              <Icone tipo="raio" className="w-4 h-4" />
+              <span>Orçamento</span>
+            </button>
+            <button
+              onClick={() => supabase.auth.signOut()}
+              className="text-xs font-bold text-gray-400 hover:text-red-600 px-2 py-2 transition-colors"
+              title="Sair do sistema"
+            >
+              Sair
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-5xl mx-auto w-full p-4 md:p-6 pb-24">
+        {carregando ? (
+          <div className="flex flex-col items-center justify-center py-20 text-gray-400 space-y-3">
+            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            <p className="text-sm font-medium">Sincronizando com a nuvem...</p>
+          </div>
+        ) : (
+          <>
+            {abaAtiva === 'dashboard' && (
+              <Dashboard
+                clientes={clientes}
+                produtos={produtos}
+                irParaSessao={abrirSessaoComAgendamento}
+                irParaOrcamento={() => setAbaAtiva('orcamento')}
+                irParaClientes={(nome) => {
+                  setOrigemRetorno(null);
+                  abrirFichaClientePorNome(nome);
+                }}
+              />
+            )}
+
+            {abaAtiva === 'clientes' && (
+              <Clientes
+                clientes={clientes}
+                setClientes={setClientes}
+                clienteInicialNome={clienteFoco?.nome}
+                onLimparFoco={() => setClienteFoco(null)}
+                onVoltarOrigem={
+                  origemRetorno
+                    ? () => {
+                        setAbaAtiva(origemRetorno);
+                        setOrigemRetorno(null);
+                      }
+                    : undefined
+                }
+              />
+            )}
+
+            {abaAtiva === 'sessao' && (
+              <NovaSessao
+                clientes={clientes}
+                setClientes={setClientes}
+                produtos={produtos}
+                agendamentoInicial={clienteFoco}
+                onConcluirSessao={registrarSessaoConcluida}
+                onVoltar={() => {
+                  setClienteFoco(null);
+                  setAbaAtiva('dashboard');
+                }}
+              />
+            )}
+
+            {abaAtiva === 'estoque' && (
+              <Estoque produtos={produtos} setProdutos={setProdutos} />
+            )}
+
+            {abaAtiva === 'financas' && (
+              <Financas
+                clientes={clientes}
+                irParaClientes={(nome) => {
+                  setOrigemRetorno('financas');
+                  abrirFichaClientePorNome(nome);
+                }}
+              />
+            )}
+
+            {abaAtiva === 'orcamento' && (
+              <OrcamentoRapido
+                onSalvarLead={registrarOrcamentoLead}
+                onVoltar={() => setAbaAtiva('dashboard')}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-200 z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+        <div className="max-w-5xl mx-auto w-full px-2 py-2 flex justify-around items-center">
+          <button onClick={() => navegarPara('dashboard')} className={classeBotaoNav('dashboard')}>
+            <Icone tipo="inicio" />
+            <span className="text-xs">Início</span>
+          </button>
+
+          <button onClick={() => navegarPara('clientes')} className={classeBotaoNav('clientes')}>
+            <Icone tipo="clientes" />
+            <span className="text-xs">Clientes</span>
+          </button>
+
+          <button
+            onClick={() => navegarPara('sessao')}
+            className="flex items-center justify-center w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg -mt-6 hover:bg-blue-700 hover:scale-105 transition-all"
+            title="Nova Sessão"
+          >
+            <Icone tipo="mais" className="w-6 h-6" />
+          </button>
+
+          <button
+            onClick={() => navegarPara('estoque', false)}
+            className={classeBotaoNav('estoque')}
+          >
+            <Icone tipo="estoque" />
+            <span className="text-xs">Estoque</span>
+          </button>
+
+          <button
+            onClick={() => navegarPara('financas', false)}
+            className={classeBotaoNav('financas')}
+          >
+            <Icone tipo="financas" />
+            <span className="text-xs">Finanças</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  );
+}
