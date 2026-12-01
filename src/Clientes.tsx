@@ -3,7 +3,7 @@ import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import FichaAnamneseForm from './FichaAnamneseForm';
 import { clienteParaDocumento, ModalDocumentoFicha } from './DocumentoFicha';
-import type { ClientePerfil } from './types';
+import type { ClientePerfil, SessaoHistorico } from './types';
 
 interface ClientesProps {
   clientes: ClientePerfil[];
@@ -16,12 +16,144 @@ interface ClientesProps {
 const isFichaPendente = (cli: ClientePerfil) =>
   cli.respostasResumo.length === 0 || cli.assinaturaTipo === 'Pendente de preenchimento';
 
+const parseDataSessao = (dataStr: string): Date | null => {
+  if (!dataStr) return null;
+  const limpo = dataStr.trim();
+
+  if (limpo.includes('/')) {
+    const partes = limpo.split('/');
+    if (partes.length === 3) {
+      const d = new Date(Number(partes[2]), Number(partes[1]) - 1, Number(partes[0]));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  if (limpo.includes('-')) {
+    const partes = limpo.split('-');
+    if (partes.length === 3) {
+      const d = new Date(Number(partes[0]), Number(partes[1]) - 1, Number(partes[2]));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  return null;
+};
+
+const calcularDiasCicatrizacao = (dataStr: string): number | null => {
+  const dataSessao = parseDataSessao(dataStr);
+  if (!dataSessao) return null;
+
+  const agora = new Date();
+  const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
+  const inicioSessao = new Date(
+    dataSessao.getFullYear(),
+    dataSessao.getMonth(),
+    dataSessao.getDate()
+  ).getTime();
+
+  const diff = Math.floor((inicioHoje - inicioSessao) / (1000 * 60 * 60 * 24));
+  return Math.max(0, diff);
+};
+
+const obterUltimaSessao = (sessoes: SessaoHistorico[]): SessaoHistorico | null => {
+  if (!sessoes || sessoes.length === 0) return null;
+  let maisRecente = sessoes[0];
+  let maiorTempo = parseDataSessao(sessoes[0].data)?.getTime() ?? 0;
+
+  for (let i = 1; i < sessoes.length; i++) {
+    const tempo = parseDataSessao(sessoes[i].data)?.getTime() ?? 0;
+    if (tempo > maiorTempo) {
+      maiorTempo = tempo;
+      maisRecente = sessoes[i];
+    }
+  }
+  return maisRecente;
+};
+
+const BarraCicatrizacao = ({ dataSessao }: { dataSessao: string }) => {
+  const dias = calcularDiasCicatrizacao(dataSessao);
+  if (dias === null) return null;
+
+  const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
+  const largura = dias === 0 ? 4 : porcentagem;
+
+  const hueFinal = Math.round((porcentagem / 100) * 145);
+  const hueInicial = Math.max(0, hueFinal - 22);
+  const corFundoBarra =
+    dias >= 30
+      ? 'linear-gradient(90deg, #10b981, #059669)'
+      : `linear-gradient(90deg, hsl(${hueInicial}, 85%, 54%), hsl(${hueFinal}, 82%, 46%))`;
+
+  const classeCorTexto =
+    dias < 7 ? 'text-red-600' : dias < 22 ? 'text-amber-600' : 'text-emerald-600';
+
+  return (
+    <div className="mt-3 pt-2.5 border-t border-gray-100">
+      <div className="flex justify-between items-center text-[11px] mb-1.5 gap-2">
+        <span className="text-gray-500 font-medium">
+          {dias >= 30 ? (
+            <>
+              Dias para cicatrização:{' '}
+              <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
+            </>
+          ) : (
+            <>
+              Dias para cicatrização:{' '}
+              <strong className="text-gray-800">{dias} de 30 dias</strong>
+            </>
+          )}
+        </span>
+        <span className={`font-bold ${classeCorTexto}`}>{porcentagem}% cicatrizado</span>
+      </div>
+
+      <div className="relative pt-0.5 pb-3.5">
+        <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden border border-gray-200/80">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${largura}%`, background: corFundoBarra }}
+          />
+        </div>
+
+        {/* Marco de 7 dias (23.33%) */}
+        <div
+          className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
+          style={{ left: '23.33%' }}
+          title="Marco de 7 dias (1º retorno)"
+        >
+          <span
+            className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
+              dias >= 7 ? 'bg-amber-500' : 'bg-gray-400'
+            }`}
+          />
+          <span
+            className={`text-[9px] font-bold leading-none mt-0.5 ${
+              dias >= 7 ? 'text-amber-700' : 'text-gray-400'
+            }`}
+          >
+            7d
+          </span>
+        </div>
+
+        {/* Marco final de 30 dias */}
+        <span
+          className={`absolute right-0 bottom-0 text-[9px] font-bold leading-none ${
+            dias >= 30 ? 'text-emerald-700' : 'text-gray-400'
+          }`}
+        >
+          30d
+        </span>
+      </div>
+    </div>
+  );
+};
+
 const obterIniciais = (nome: string) => {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
   if (partes.length === 0) return 'CL';
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
   return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
 };
+
 const PALETA_AVATAR = [
   'bg-blue-100 text-blue-700 border-blue-200',
   'bg-purple-100 text-purple-700 border-purple-200',
@@ -39,6 +171,7 @@ const obterCorAvatar = (nome: string) => {
   }
   return PALETA_AVATAR[soma % PALETA_AVATAR.length];
 };
+
 const formatarTelefone = (fone: string) => {
   const nums = (fone || '').replace(/\D/g, '');
   if (nums.length === 11) return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
@@ -502,41 +635,46 @@ export default function Clientes({
 
     const foneFormatado = formatarTelefone(cli.telefone);
     const instaFormatado = formatarInsta(cli.instagram);
+    const ultimaSessao = !isLead ? obterUltimaSessao(cli.sessoes) : null;
 
     return (
       <div
         key={cli.id}
         onClick={() => abrirPerfilCliente(cli)}
-        className="p-4 flex justify-between items-center hover:bg-blue-50/40 cursor-pointer transition-colors"
+        className="p-4 hover:bg-blue-50/40 cursor-pointer transition-colors"
       >
-        <div className="min-w-0 pr-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <p className="font-semibold text-gray-800 capitalize">{cli.nome}</p>
-            {isLead && cli.orcamentoPendente && (
-              <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded">
-                {cli.orcamentoPendente.valor > 0
-                  ? `R$ ${cli.orcamentoPendente.valor}`
-                  : 'Aguardando valor'}
-              </span>
-            )}
-            {faltaFicha && (
-              <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-700 border border-red-200 font-bold px-2 py-0.5 rounded-full">
-                <Icone tipo="alerta" className="w-3 h-3" />
-                Ficha Pendente
-              </span>
-            )}
+        <div className="flex justify-between items-center gap-3">
+          <div className="min-w-0 pr-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="font-semibold text-gray-800 capitalize">{cli.nome}</p>
+              {isLead && cli.orcamentoPendente && (
+                <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded">
+                  {cli.orcamentoPendente.valor > 0
+                    ? `R$ ${cli.orcamentoPendente.valor}`
+                    : 'Aguardando valor'}
+                </span>
+              )}
+              {faltaFicha && (
+                <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-700 border border-red-200 font-bold px-2 py-0.5 rounded-full">
+                  <Icone tipo="alerta" className="w-3 h-3" />
+                  Ficha Pendente
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-gray-500 truncate">
+              {foneFormatado}
+              {instaFormatado ? ` • ${instaFormatado}` : ''}
+            </p>
           </div>
-          <p className="text-sm text-gray-500 truncate">
-            {foneFormatado}
-            {instaFormatado ? ` • ${instaFormatado}` : ''}
-          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={`px-3 py-1 rounded-full text-xs font-bold ${classeStatus}`}>
+              {cli.status}
+            </span>
+            <Icone tipo="seta" className="w-4 h-4 text-gray-400" />
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={`px-3 py-1 rounded-full text-xs font-bold ${classeStatus}`}>
-            {cli.status}
-          </span>
-          <Icone tipo="seta" className="w-4 h-4 text-gray-400" />
-        </div>
+
+        {ultimaSessao && <BarraCicatrizacao dataSessao={ultimaSessao.data} />}
       </div>
     );
   };
@@ -596,22 +734,24 @@ export default function Clientes({
               <span>Copiar</span>
             </button>
           </div>
-<div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center gap-3 shadow-sm">
-  <div>
-    <p className="font-semibold text-emerald-900">Orçamento Online</p>
-    <p className="text-sm text-emerald-700">Envie o link para o cliente solicitar um orçamento.</p>
-  </div>
-  <button
-    onClick={() => {
-      navigator.clipboard.writeText(`${window.location.origin}/?orcamento`);
-      aviso('Link de orçamento copiado para a área de transferência!', 'sucesso');
-    }}
-    className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 text-emerald-700 px-4 py-2 rounded-lg shadow-sm hover:bg-emerald-50 font-medium text-sm transition-colors shrink-0"
-  >
-    <Icone tipo="link" className="w-4 h-4" />
-    <span>Copiar</span>
-  </button>
-</div>
+
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center gap-3 shadow-sm">
+            <div>
+              <p className="font-semibold text-emerald-900">Orçamento Online</p>
+              <p className="text-sm text-emerald-700">Envie o link para o cliente solicitar um orçamento.</p>
+            </div>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(`${window.location.origin}/?orcamento`);
+                aviso('Link de orçamento copiado para a área de transferência!', 'sucesso');
+              }}
+              className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 text-emerald-700 px-4 py-2 rounded-lg shadow-sm hover:bg-emerald-50 font-medium text-sm transition-colors shrink-0"
+            >
+              <Icone tipo="link" className="w-4 h-4" />
+              <span>Copiar</span>
+            </button>
+          </div>
+
           {leads.length > 0 && (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 bg-orange-50/40 flex items-center gap-2">
@@ -702,12 +842,12 @@ export default function Clientes({
                 <Icone tipo="voltar" className="w-4 h-4" />
               </button>
               <div
-  className={`w-12 h-12 rounded-2xl border font-bold text-sm flex items-center justify-center shrink-0 tracking-wider ${obterCorAvatar(
-    clienteAtivo.nome
-  )}`}
->
-  {obterIniciais(clienteAtivo.nome)}
-</div>
+                className={`w-12 h-12 rounded-2xl border font-bold text-sm flex items-center justify-center shrink-0 tracking-wider ${obterCorAvatar(
+                  clienteAtivo.nome
+                )}`}
+              >
+                {obterIniciais(clienteAtivo.nome)}
+              </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-lg sm:text-xl font-bold text-gray-900 capitalize truncate">
@@ -1193,6 +1333,8 @@ export default function Clientes({
                               Região: <strong>{sessao.regiao}</strong>
                             </span>
                           </p>
+
+                          <BarraCicatrizacao dataSessao={sessao.data} />
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 bg-gray-50 p-3 rounded-xl border border-gray-100 text-center">
