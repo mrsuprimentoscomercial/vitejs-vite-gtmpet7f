@@ -1,5 +1,4 @@
 import FormOrcamentoPublico from './FormOrcamentoPublico';
-import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import Login from './Login';
