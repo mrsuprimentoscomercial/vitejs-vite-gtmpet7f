@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import FichaAnamneseForm from './FichaAnamneseForm';
@@ -70,9 +70,139 @@ const obterUltimaSessao = (sessoes: SessaoHistorico[]): SessaoHistorico | null =
   return maisRecente;
 };
 
-const BarraCicatrizacao = ({ dataSessao }: { dataSessao: string }) => {
+// Geometria simétrica de 16 pontas para o selo estilo lacre de carta
+const PONTOS_SELO_ESTRELADO = Array.from({ length: 32 }, (_, i) => {
+  const angulo = (i * Math.PI) / 16;
+  const raio = i % 2 === 0 ? 22.2 : 18.2;
+  const x = (24 + Math.cos(angulo) * raio).toFixed(2);
+  const y = (24 + Math.sin(angulo) * raio).toFixed(2);
+  return `${x},${y}`;
+}).join(' ');
+
+const SeloCicatrizada = ({
+  dias,
+  tamanho = 'sm'
+}: {
+  dias: number;
+  tamanho?: 'sm' | 'md';
+}) => {
+  const rawId = useId().replace(/:/g, '');
+  const gradCorpoId = `selo-corpo-${rawId}`;
+  const gradBordaId = `selo-borda-${rawId}`;
+  const classeTamanho = tamanho === 'md' ? 'w-8 h-8' : 'w-6 h-6';
+
+  return (
+    <span
+      className="inline-flex items-center shrink-0 select-none group/selo"
+      title={`100% Cicatrizada (${dias} dias desde a sessão)`}
+    >
+      <svg
+        viewBox="0 0 48 48"
+        className={`${classeTamanho} drop-shadow-[0_2px_4px_rgba(5,150,105,0.35)] transition-transform duration-200 group-hover/selo:scale-110`}
+        aria-label="Selo de tattoo cicatrizada"
+      >
+        <defs>
+          <linearGradient id={gradCorpoId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#34d399" />
+            <stop offset="50%" stopColor="#10b981" />
+            <stop offset="100%" stopColor="#047857" />
+          </linearGradient>
+          <linearGradient id={gradBordaId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fde68a" />
+            <stop offset="50%" stopColor="#a7f3d0" />
+            <stop offset="100%" stopColor="#059669" />
+          </linearGradient>
+        </defs>
+
+        {/* Corpo estrelado tipo lacre */}
+        <polygon
+          points={PONTOS_SELO_ESTRELADO}
+          fill={`url(#${gradCorpoId})`}
+          stroke={`url(#${gradBordaId})`}
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+
+        {/* Sulco interno de relevo do lacre */}
+        <circle
+          cx="24"
+          cy="24"
+          r="14.2"
+          fill="none"
+          stroke="#064e3b"
+          strokeOpacity="0.35"
+          strokeWidth="1.4"
+        />
+
+        {/* Anel cerimonial pontilhado estilo selo de carta */}
+        <circle
+          cx="24"
+          cy="24"
+          r="12.4"
+          fill="none"
+          stroke="#fef3c7"
+          strokeOpacity="0.9"
+          strokeWidth="1.1"
+          strokeDasharray="2.2 1.8"
+        />
+
+        {/* Brilho superior do esmalte/cera */}
+        <path
+          d="M 16 15.5 A 10 10 0 0 1 31 15"
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity="0.35"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+
+        {/* Check central em alto-relevo */}
+        <polyline
+          points="17.8 24.5 22.1 28.8 30.5 19.8"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="3.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+};
+
+const BarraCicatrizacao = ({
+  dataSessao,
+  ocultarApos45Dias = false
+}: {
+  dataSessao: string;
+  ocultarApos45Dias?: boolean;
+}) => {
   const dias = calcularDiasCicatrizacao(dataSessao);
   if (dias === null) return null;
+
+  // Na listagem da Carteira de Clientes, após 45 dias a barra recolhe e fica apenas o selo ao lado do nome
+  if (dias >= 45 && ocultarApos45Dias) {
+    return null;
+  }
+
+  // Dentro do histórico de Sessões do perfil, após 45 dias mostra o selo em formato de assinatura
+  if (dias >= 45) {
+    return (
+      <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <SeloCicatrizada dias={dias} tamanho="md" />
+          <div>
+            <p className="text-xs font-bold text-emerald-800 leading-tight">
+              Tattoo 100% Cicatrizada
+            </p>
+            <p className="text-[11px] text-gray-500">
+              Ciclo concluído • {dias} dias desde o procedimento
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
   const largura = dias === 0 ? 4 : porcentagem;
@@ -93,7 +223,7 @@ const BarraCicatrizacao = ({ dataSessao }: { dataSessao: string }) => {
         <span className="text-gray-500 font-medium">
           {dias >= 30 ? (
             <>
-              Dias para cicatrização:{' '}
+              Cicatrização:{' '}
               <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
             </>
           ) : (
@@ -122,12 +252,20 @@ const BarraCicatrizacao = ({ dataSessao }: { dataSessao: string }) => {
         >
           <span
             className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
-              dias >= 7 ? 'bg-amber-500' : 'bg-gray-400'
+              dias >= 30
+                ? 'bg-emerald-600'
+                : dias >= 7
+                ? 'bg-amber-500'
+                : 'bg-gray-400'
             }`}
           />
           <span
             className={`text-[9px] font-bold leading-none mt-0.5 ${
-              dias >= 7 ? 'text-amber-700' : 'text-gray-400'
+              dias >= 30
+                ? 'text-emerald-700'
+                : dias >= 7
+                ? 'text-amber-700'
+                : 'text-gray-400'
             }`}
           >
             7d
@@ -636,6 +774,7 @@ export default function Clientes({
     const foneFormatado = formatarTelefone(cli.telefone);
     const instaFormatado = formatarInsta(cli.instagram);
     const ultimaSessao = !isLead ? obterUltimaSessao(cli.sessoes) : null;
+    const diasUltimaSessao = ultimaSessao ? calcularDiasCicatrizacao(ultimaSessao.data) : null;
 
     return (
       <div
@@ -647,6 +786,11 @@ export default function Clientes({
           <div className="min-w-0 pr-2">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="font-semibold text-gray-800 capitalize">{cli.nome}</p>
+
+              {diasUltimaSessao !== null && diasUltimaSessao >= 30 && (
+                <SeloCicatrizada dias={diasUltimaSessao} />
+              )}
+
               {isLead && cli.orcamentoPendente && (
                 <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded">
                   {cli.orcamentoPendente.valor > 0
@@ -674,7 +818,9 @@ export default function Clientes({
           </div>
         </div>
 
-        {ultimaSessao && <BarraCicatrizacao dataSessao={ultimaSessao.data} />}
+        {ultimaSessao && (
+          <BarraCicatrizacao dataSessao={ultimaSessao.data} ocultarApos45Dias />
+        )}
       </div>
     );
   };
