@@ -1,5 +1,5 @@
 import FormOrcamentoPublico from './FormOrcamentoPublico';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import Login from './Login';
@@ -153,7 +153,9 @@ const mapCliente = (c: any): ClientePerfil => ({
 
 export default function App() {
   const { aviso } = useNotificacao();
-
+  
+const avisoRef = useRef(aviso);
+avisoRef.current = aviso;
   const [origemRetorno, setOrigemRetorno] = useState<'financas' | null>(null);
   const [sessaoAuth, setSessaoAuth] = useState<any>(null);
   const [verificandoAuth, setVerificandoAuth] = useState(true);
@@ -213,7 +215,53 @@ export default function App() {
       ativo = false;
     };
   }, [userId]);
+useEffect(() => {
+  if (!userId) return;
 
+  const atualizarClientes = async () => {
+    const { data, error } = await supabase
+      .from('clientes')
+      .select('*, sessoes(*)')
+      .order('id', { ascending: false });
+
+    if (!error && data) {
+      setClientes(data.map(mapCliente));
+    }
+  };
+
+  const canal = supabase
+    .channel('clientes-tempo-real')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'clientes' },
+      (payload) => {
+        atualizarClientes();
+        if (payload.eventType === 'INSERT') {
+          const nomeNovo = (payload.new as { nome?: string })?.nome;
+          avisoRef.current(
+            nomeNovo
+              ? `Novo cadastro recebido: ${nomeNovo}`
+              : 'Novo orçamento ou cadastro recebido!',
+            'sucesso'
+          );
+        }
+      }
+    )
+    .subscribe();
+
+  const aoVoltarAba = () => {
+    if (document.visibilityState === 'visible') {
+      atualizarClientes();
+    }
+  };
+
+  document.addEventListener('visibilitychange', aoVoltarAba);
+
+  return () => {
+    document.removeEventListener('visibilitychange', aoVoltarAba);
+    supabase.removeChannel(canal);
+  };
+}, [userId]);
   const navegarPara = useCallback((aba: Aba, limparFoco = true) => {
     setOrigemRetorno(null);
     if (limparFoco) setClienteFoco(null);
