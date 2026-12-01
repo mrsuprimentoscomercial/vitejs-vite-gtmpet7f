@@ -1,4 +1,3 @@
-import React from 'react';
 import { jsPDF } from 'jspdf';
 import type { ClientePerfil, SessaoHistorico } from './types';
 
