@@ -26,10 +26,22 @@ type Agendamento = {
   lembretes: { h24: boolean; h12: boolean; h6: boolean };
 };
 
-type ItemPosVenda = {
+type ItemCicatrizacao = {
   id: string;
+  marco: 7 | 30;
+  diasPassados: number;
+  porcentagem: number;
   clienteNome: string;
   telefone: string;
+  descricaoTattoo: string;
+  dataSessao: string;
+};
+
+type CicatrizacaoAtiva = {
+  sessaoId: number;
+  diasPassados: number;
+  porcentagem: number;
+  clienteNome: string;
   descricaoTattoo: string;
   dataSessao: string;
 };
@@ -41,6 +53,64 @@ const toLocalISO = (d: Date) => {
   const mes = String(d.getMonth() + 1).padStart(2, '0');
   const dia = String(d.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+};
+
+const parseDataSessao = (dataStr: string): Date | null => {
+  if (!dataStr) return null;
+  const limpo = dataStr.trim();
+
+  if (limpo.includes('/')) {
+    const partes = limpo.split('/');
+    if (partes.length === 3) {
+      const d = new Date(Number(partes[2]), Number(partes[1]) - 1, Number(partes[0]));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  if (limpo.includes('-')) {
+    const partes = limpo.split('-');
+    if (partes.length === 3) {
+      const d = new Date(Number(partes[0]), Number(partes[1]) - 1, Number(partes[2]));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  return null;
+};
+
+const calcularDiasDesdeSessao = (dataStr: string, referencia: Date): number | null => {
+  const dataObj = parseDataSessao(dataStr);
+  if (!dataObj) return null;
+
+  const inicioHoje = new Date(
+    referencia.getFullYear(),
+    referencia.getMonth(),
+    referencia.getDate()
+  ).getTime();
+  const inicioSessao = new Date(
+    dataObj.getFullYear(),
+    dataObj.getMonth(),
+    dataObj.getDate()
+  ).getTime();
+
+  const diff = Math.floor((inicioHoje - inicioSessao) / (1000 * 60 * 60 * 24));
+  return Math.max(0, diff);
+};
+
+const obterEstiloBarra = (dias: number, porcentagem: number) => {
+  const largura = dias === 0 ? 4 : porcentagem;
+  if (dias >= 30) {
+    return {
+      width: '100%',
+      background: 'linear-gradient(90deg, #10b981, #059669)',
+    };
+  }
+  const hueFinal = Math.round((porcentagem / 100) * 145);
+  const hueInicial = Math.max(0, hueFinal - 22);
+  return {
+    width: `${largura}%`,
+    background: `linear-gradient(90deg, hsl(${hueInicial}, 85%, 54%), hsl(${hueFinal}, 82%, 46%))`,
+  };
 };
 
 const mapAgendamento = (a: any): Agendamento => ({
@@ -221,10 +291,7 @@ export default function Dashboard({
     null
   );
 
-  const [posVendaExpandido, setPosVendaExpandido] = useState(false);
-  const [posVendaConcluidos, setPosVendaConcluidos] = useState<Set<string>>(
-    () => new Set()
-  );
+  const [cicatrizacaoExpandida, setCicatrizacaoExpandida] = useState(false);
   const [notificacoesLidas, setNotificacoesLidas] = useState<string[]>(() => {
     try {
       const salvo = localStorage.getItem('baiersart_inbox_lidas');
@@ -234,12 +301,12 @@ export default function Dashboard({
     }
   });
   const [mostrarLidas, setMostrarLidas] = useState(true);
-  
+
   const atualizarLidas = (proximaLista: string[]) => {
     setNotificacoesLidas(proximaLista);
     localStorage.setItem('baiersart_inbox_lidas', JSON.stringify(proximaLista));
   };
-  
+
   const alternarLida = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const jaLida = notificacoesLidas.includes(id);
@@ -248,12 +315,13 @@ export default function Dashboard({
       : [...notificacoesLidas, id];
     atualizarLidas(proxima);
   };
-  
+
   const marcarComoLida = (id: string) => {
     if (!notificacoesLidas.includes(id)) {
       atualizarLidas([...notificacoesLidas, id]);
     }
   };
+
   const [novoCliente, setNovoCliente] = useState('');
   const [novoTitulo, setNovoTitulo] = useState('');
   const [novoEstudio, setNovoEstudio] = useState<'Baiersart' | 'Red Fox'>(
@@ -296,39 +364,63 @@ export default function Dashboard({
     return `${dia}/${mes}`;
   };
 
-  const pendentesPosVenda = useMemo(() => {
-    const reais: ItemPosVenda[] = [];
-    const agoraMs = hojeDate.getTime();
+  // Calcula notificações de 7 e 30 dias + cicatrizações em andamento (0 a 29 dias)
+  const { alertasCicatrizacao, cicatrizacoesEmAndamento } = useMemo(() => {
+    const alertas: ItemCicatrizacao[] = [];
+    const emAndamento: CicatrizacaoAtiva[] = [];
 
     for (const cli of clientes) {
       for (const s of cli.sessoes) {
-        const id = `sessao-${s.id}`;
-        if (posVendaConcluidos.has(id)) continue;
+        const dias = calcularDiasDesdeSessao(s.data, hojeDate);
+        if (dias === null) continue;
 
-        const partes = s.data.split('/');
-        if (partes.length === 3) {
-          const dataObj = new Date(
-            Number(partes[2]),
-            Number(partes[1]) - 1,
-            Number(partes[0])
-          );
-          const diffDias = Math.floor(
-            (agoraMs - dataObj.getTime()) / (1000 * 60 * 60 * 24)
-          );
-          if (diffDias >= 28 && diffDias <= 35) {
-            reais.push({
-              id,
-              clienteNome: cli.nome,
-              telefone: cli.telefone,
-              descricaoTattoo: s.descricao,
-              dataSessao: s.data,
-            });
-          }
+        const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
+
+        if (dias >= 0 && dias < 30) {
+          emAndamento.push({
+            sessaoId: s.id,
+            diasPassados: dias,
+            porcentagem,
+            clienteNome: cli.nome,
+            descricaoTattoo: s.descricao,
+            dataSessao: s.data,
+          });
+        }
+
+        if (dias >= 7 && dias < 30) {
+          alertas.push({
+            id: `cicat-7-${s.id}`,
+            marco: 7,
+            diasPassados: dias,
+            porcentagem,
+            clienteNome: cli.nome,
+            telefone: cli.telefone,
+            descricaoTattoo: s.descricao,
+            dataSessao: s.data,
+          });
+        } else if (dias >= 30 && dias <= 60) {
+          alertas.push({
+            id: `cicat-30-${s.id}`,
+            marco: 30,
+            diasPassados: dias,
+            porcentagem: 100,
+            clienteNome: cli.nome,
+            telefone: cli.telefone,
+            descricaoTattoo: s.descricao,
+            dataSessao: s.data,
+          });
         }
       }
     }
-    return reais;
-  }, [clientes, hojeDate, posVendaConcluidos]);
+
+    emAndamento.sort((a, b) => b.diasPassados - a.diasPassados);
+    alertas.sort((a, b) => a.marco - b.marco);
+
+    return {
+      alertasCicatrizacao: alertas,
+      cicatrizacoesEmAndamento: emAndamento,
+    };
+  }, [clientes, hojeDate]);
 
   const calendarioDias = useMemo(() => {
     const porData = new Map<string, { baiersart: boolean; redFox: boolean }>();
@@ -384,9 +476,10 @@ export default function Dashboard({
       return {
         orcamentosPendentes: orcamentos,
         fichasParaRevisar: fichas,
-        totalNotificacoes: orcamentos.length + fichas.length,
+        totalNotificacoes:
+          orcamentos.length + fichas.length + alertasCicatrizacao.length,
       };
-    }, [clientes, agendamentos]);
+    }, [clientes, agendamentos, alertasCicatrizacao.length]);
 
   const { produtosCriticos, produtosEsgotados } = useMemo(() => {
     const criticos: Produto[] = [];
@@ -398,22 +491,32 @@ export default function Dashboard({
     return { produtosCriticos: criticos, produtosEsgotados: esgotados };
   }, [produtos]);
 
-  const darBaixaManualPosVenda = (id: string) => {
-    setPosVendaConcluidos((prev) => new Set(prev).add(id));
-  };
+  const enviarMensagemCicatrizacao = (
+    item: ItemCicatrizacao,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    const foneLimpo = (item.telefone || '').replace(/\D/g, '');
+    const numeroDDI = foneLimpo
+      ? foneLimpo.startsWith('55')
+        ? foneLimpo
+        : `55${foneLimpo}`
+      : '';
+    const primeiroNome = item.clienteNome.split(' ')[0];
 
-  const enviarMensagemPosVenda = (item: ItemPosVenda) => {
-    const foneLimpo = item.telefone.replace(/\D/g, '');
-    const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
-    const msg = encodeURIComponent(
-      `Oi ${
-        item.clienteNome.split(' ')[0]
-      }! Tudo bem? Hoje faz 30 dias da sua tattoo (${
-        item.descricaoTattoo
-      }). Como está a cicatrização? Se puder me mandar uma foto dela cicatrizada, vou adorar ver!`
+    const texto =
+      item.marco === 7
+        ? `Oi ${primeiroNome}! Tudo bem? Já se passaram ${item.diasPassados} dias desde que fizemos sua tattoo (${item.descricaoTattoo}) aqui no *BaiersArt Tattoo*. Passando para saber como está a cicatrização e se ficou alguma dúvida nos cuidados!`
+        : `Oi ${primeiroNome}! Tudo bem? Sua tattoo (${item.descricaoTattoo}) completou 30 dias e já deve estar 100% cicatrizada! Como ela ficou? Se puder me mandar uma foto dela pronta, vou adorar ver o resultado!`;
+
+    const msg = encodeURIComponent(texto);
+    window.open(
+      numeroDDI
+        ? `https://wa.me/${numeroDDI}?text=${msg}`
+        : `https://wa.me/?text=${msg}`,
+      '_blank'
     );
-    window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
-    darBaixaManualPosVenda(item.id);
+    marcarComoLida(item.id);
   };
 
   const enviarLembreteWhatsAppAgendamento = (ag: Agendamento) => {
@@ -509,7 +612,10 @@ export default function Dashboard({
       mensagem: 'Tem certeza que deseja cancelar este horário?',
       textoConfirmar: 'Sim, cancelar',
       onConfirmar: async () => {
-        const { error } = await supabase.from('agendamentos').delete().eq('id', id);
+        const { error } = await supabase
+          .from('agendamentos')
+          .delete()
+          .eq('id', id);
         if (error) {
           aviso(`Erro ao cancelar horário: ${error.message}`, 'erro');
           return;
@@ -683,213 +789,388 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* 2. CAIXA DE ENTRADA */}
-{(() => {
-  const todosIdsInbox = [
-    ...orcamentosPendentes.map((cli) => `orc-${cli.id}`),
-    ...fichasParaRevisar.map((cli) => `fic-${cli.id}`)
-  ];
-  const naoLidasCount = todosIdsInbox.filter((id) => !notificacoesLidas.includes(id)).length;
-  const temAlgumaLida = todosIdsInbox.some((id) => notificacoesLidas.includes(id));
+      {/* 2. CAIXA DE ENTRADA (FEED DE NOTIFICAÇÕES) */}
+      {(() => {
+        const todosIdsInbox = [
+          ...orcamentosPendentes.map((cli) => `orc-${cli.id}`),
+          ...fichasParaRevisar.map((cli) => `fic-${cli.id}`),
+          ...alertasCicatrizacao.map((item) => item.id),
+        ];
+        const naoLidasCount = todosIdsInbox.filter(
+          (id) => !notificacoesLidas.includes(id)
+        ).length;
+        const temAlgumaLida = todosIdsInbox.some((id) =>
+          notificacoesLidas.includes(id)
+        );
 
-  const orcamentosVisiveis = mostrarLidas
-    ? orcamentosPendentes
-    : orcamentosPendentes.filter((cli) => !notificacoesLidas.includes(`orc-${cli.id}`));
+        const orcamentosVisiveis = mostrarLidas
+          ? orcamentosPendentes
+          : orcamentosPendentes.filter(
+              (cli) => !notificacoesLidas.includes(`orc-${cli.id}`)
+            );
 
-  const fichasVisiveis = mostrarLidas
-    ? fichasParaRevisar
-    : fichasParaRevisar.filter((cli) => !notificacoesLidas.includes(`fic-${cli.id}`));
+        const fichasVisiveis = mostrarLidas
+          ? fichasParaRevisar
+          : fichasParaRevisar.filter(
+              (cli) => !notificacoesLidas.includes(`fic-${cli.id}`)
+            );
 
-  const totalVisivel = orcamentosVisiveis.length + fichasVisiveis.length;
+        const cicatrizacoesVisiveis = mostrarLidas
+          ? alertasCicatrizacao
+          : alertasCicatrizacao.filter(
+              (item) => !notificacoesLidas.includes(item.id)
+            );
 
-  return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-3 bg-gray-50/50">
-        <div className="flex items-center gap-2.5">
-          <h3 className="font-bold text-gray-800 text-lg">Caixa de entrada</h3>
-          <span
-            className={`font-bold px-2.5 py-0.5 rounded-full text-xs transition-colors ${
-              naoLidasCount > 0
-                ? 'bg-red-100 text-red-700 border border-red-200'
-                : 'bg-gray-200 text-gray-600'
-            }`}
-          >
-            {naoLidasCount} {naoLidasCount === 1 ? 'nova' : 'novas'}
-          </span>
-        </div>
+        const totalVisivel =
+          orcamentosVisiveis.length +
+          fichasVisiveis.length +
+          cicatrizacoesVisiveis.length;
 
-        {totalNotificacoes > 0 && (
-          <div className="flex items-center gap-2">
-            {temAlgumaLida && (
-              <button
-                type="button"
-                onClick={() => setMostrarLidas((prev) => !prev)}
-                className="text-xs font-bold text-gray-500 hover:text-gray-800 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
-              >
-                {mostrarLidas ? 'Ocultar lidas' : 'Mostrar lidas'}
-              </button>
-            )}
-
-            {naoLidasCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  atualizarLidas(Array.from(new Set([...notificacoesLidas, ...todosIdsInbox])));
-                  aviso('Todas as notificações marcadas como lidas.', 'sucesso');
-                }}
-                className="text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors"
-              >
-                Marcar todas como lidas
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  atualizarLidas(notificacoesLidas.filter((id) => !todosIdsInbox.includes(id)));
-                  aviso('Notificações reabertas como não lidas.', 'info');
-                }}
-                className="text-xs font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors"
-              >
-                Marcar como não lidas
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="divide-y divide-gray-100">
-        {totalNotificacoes === 0 ? (
-          <div className="p-6 text-center text-gray-500 text-sm">
-            Nenhuma pendência na caixa de entrada. Tudo em dia!
-          </div>
-        ) : totalVisivel === 0 ? (
-          <div className="p-6 text-center text-gray-400 text-sm">
-            Todas as pendências foram lidas. Clique em <strong>Mostrar lidas</strong> para revisar.
-          </div>
-        ) : (
-          <>
-            {orcamentosVisiveis.map((cli) => {
-              const idItem = `orc-${cli.id}`;
-              const lida = notificacoesLidas.includes(idItem);
-
-              return (
-                <div
-                  key={idItem}
-                  onClick={() => {
-                    marcarComoLida(idItem);
-                    irParaClientes?.(cli.nome);
-                  }}
-                  className={`p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer group ${
-                    lida ? 'bg-gray-50/50 opacity-65 hover:opacity-100' : 'hover:bg-red-50/30'
+        return (
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-3 bg-gray-50/50">
+              <div className="flex items-center gap-2.5">
+                <h3 className="font-bold text-gray-800 text-lg">
+                  Caixa de entrada
+                </h3>
+                <span
+                  className={`font-bold px-2.5 py-0.5 rounded-full text-xs transition-colors ${
+                    naoLidasCount > 0
+                      ? 'bg-red-100 text-red-700 border border-red-200'
+                      : 'bg-gray-200 text-gray-600'
                   }`}
                 >
-                  <div className="flex items-start gap-4 min-w-0">
-                    {/* RADAR VERMELHO PULSANTE */}
-                    <div className="relative flex h-3 w-3 mt-1.5 shrink-0">
-                      {!lida && (
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                      )}
-                      <span
-                        className={`relative inline-flex rounded-full h-3 w-3 ${
-                          lida ? 'bg-gray-300' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]'
-                        }`}
-                      />
-                    </div>
+                  {naoLidasCount} {naoLidasCount === 1 ? 'nova' : 'novas'}
+                </span>
+              </div>
 
-                    <div className="min-w-0">
-                      <h4
-                        className={`font-bold ${
-                          lida ? 'text-gray-500' : 'text-gray-800 group-hover:text-red-700'
-                        }`}
-                      >
-                        Orçamento Aguardando Resposta
-                      </h4>
-                      <p className="text-sm text-gray-500 mt-0.5">
-                        <strong>{cli.nome}</strong> pediu um orçamento para &ldquo;
-                        {cli.orcamentoPendente?.descricao}&rdquo;.
-                      </p>
-                    </div>
-                  </div>
+              {totalNotificacoes > 0 && (
+                <div className="flex items-center gap-2">
+                  {temAlgumaLida && (
+                    <button
+                      type="button"
+                      onClick={() => setMostrarLidas((prev) => !prev)}
+                      className="text-xs font-bold text-gray-500 hover:text-gray-800 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+                    >
+                      {mostrarLidas ? 'Ocultar lidas' : 'Mostrar lidas'}
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={(e) => alternarLida(idItem, e)}
-                    title={lida ? 'Marcar como não lida' : 'Marcar como lida'}
-                    className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
-                      lida
-                        ? 'bg-white text-gray-500 border-gray-200 hover:text-blue-600 hover:border-blue-300'
-                        : 'bg-white text-gray-600 border-gray-200 hover:bg-green-50 hover:text-green-700 hover:border-green-300'
-                    }`}
-                  >
-                    {lida ? 'Reabrir' : 'Lida'}
-                  </button>
+                  {naoLidasCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        atualizarLidas(
+                          Array.from(
+                            new Set([...notificacoesLidas, ...todosIdsInbox])
+                          )
+                        );
+                        aviso(
+                          'Todas as notificações marcadas como lidas.',
+                          'sucesso'
+                        );
+                      }}
+                      className="text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      Marcar todas como lidas
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        atualizarLidas(
+                          notificacoesLidas.filter(
+                            (id) => !todosIdsInbox.includes(id)
+                          )
+                        );
+                        aviso(
+                          'Notificações reabertas como não lidas.',
+                          'info'
+                        );
+                      }}
+                      className="text-xs font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      Marcar como não lidas
+                    </button>
+                  )}
                 </div>
-              );
-            })}
+              )}
+            </div>
 
-            {fichasVisiveis.map((cli) => {
-              const idItem = `fic-${cli.id}`;
-              const lida = notificacoesLidas.includes(idItem);
+            <div className="divide-y divide-gray-100">
+              {totalNotificacoes === 0 ? (
+                <div className="p-6 text-center text-gray-500 text-sm">
+                  Nenhuma pendência na caixa de entrada. Tudo em dia!
+                </div>
+              ) : totalVisivel === 0 ? (
+                <div className="p-6 text-center text-gray-400 text-sm">
+                  Todas as pendências foram lidas. Clique em{' '}
+                  <strong>Mostrar lidas</strong> para revisar.
+                </div>
+              ) : (
+                <>
+                  {/* ORÇAMENTOS PENDENTES */}
+                  {orcamentosVisiveis.map((cli) => {
+                    const idItem = `orc-${cli.id}`;
+                    const lida = notificacoesLidas.includes(idItem);
 
-              return (
-                <div
-                  key={idItem}
-                  onClick={() => {
-                    marcarComoLida(idItem);
-                    irParaClientes?.(cli.nome);
-                  }}
-                  className={`p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer group ${
-                    lida ? 'bg-gray-50/50 opacity-65 hover:opacity-100' : 'hover:bg-blue-50/30'
-                  }`}
-                >
-                  <div className="flex items-start gap-4 min-w-0">
-                    {/* BRILHO AZUL SUAVE (RESPIRAÇÃO) */}
-                    <div className="relative flex h-3 w-3 mt-1.5 shrink-0">
-                      <span
-                        className={`inline-flex rounded-full h-3 w-3 transition-all ${
+                    return (
+                      <div
+                        key={idItem}
+                        onClick={() => {
+                          marcarComoLida(idItem);
+                          irParaClientes?.(cli.nome);
+                        }}
+                        className={`p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer group ${
                           lida
-                            ? 'bg-gray-300'
-                            : 'bg-blue-500 animate-pulse ring-4 ring-blue-100 shadow-[0_0_10px_rgba(59,130,246,0.7)]'
-                        }`}
-                      />
-                    </div>
-
-                    <div className="min-w-0">
-                      <h4
-                        className={`font-bold ${
-                          lida ? 'text-gray-500' : 'text-gray-800 group-hover:text-blue-700'
+                            ? 'bg-gray-50/50 opacity-65 hover:opacity-100'
+                            : 'hover:bg-red-50/30'
                         }`}
                       >
-                        Nova ficha de anamnese recebida
-                      </h4>
-                      <p className="text-sm text-gray-500 mt-0.5">
-                        <strong>{cli.nome}</strong> preencheu e assinou a ficha de anamnese. Chame
-                        para agendar.
-                      </p>
-                    </div>
-                  </div>
+                        <div className="flex items-start gap-4 min-w-0">
+                          <div className="relative flex h-3 w-3 mt-1.5 shrink-0">
+                            {!lida && (
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                            )}
+                            <span
+                              className={`relative inline-flex rounded-full h-3 w-3 ${
+                                lida
+                                  ? 'bg-gray-300'
+                                  : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]'
+                              }`}
+                            />
+                          </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => alternarLida(idItem, e)}
-                    title={lida ? 'Marcar como não lida' : 'Marcar como lida'}
-                    className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
-                      lida
-                        ? 'bg-white text-gray-500 border-gray-200 hover:text-blue-600 hover:border-blue-300'
-                        : 'bg-white text-gray-600 border-gray-200 hover:bg-green-50 hover:text-green-700 hover:border-green-300'
-                    }`}
-                  >
-                    {lida ? 'Reabrir' : 'Lida'}
-                  </button>
-                </div>
-              );
-            })}
-          </>
-        )}
-      </div>
-    </div>
-  );
-})()}
+                          <div className="min-w-0">
+                            <h4
+                              className={`font-bold ${
+                                lida
+                                  ? 'text-gray-500'
+                                  : 'text-gray-800 group-hover:text-red-700'
+                              }`}
+                            >
+                              Orçamento Aguardando Resposta
+                            </h4>
+                            <p className="text-sm text-gray-500 mt-0.5">
+                              <strong>{cli.nome}</strong> pediu um orçamento
+                              para &ldquo;{cli.orcamentoPendente?.descricao}
+                              &rdquo;.
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => alternarLida(idItem, e)}
+                          title={
+                            lida ? 'Marcar como não lida' : 'Marcar como lida'
+                          }
+                          className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
+                            lida
+                              ? 'bg-white text-gray-500 border-gray-200 hover:text-blue-600 hover:border-blue-300'
+                              : 'bg-white text-gray-600 border-gray-200 hover:bg-green-50 hover:text-green-700 hover:border-green-300'
+                          }`}
+                        >
+                          {lida ? 'Reabrir' : 'Lida'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {/* FICHAS DE ANAMNESE RECEBIDAS */}
+                  {fichasVisiveis.map((cli) => {
+                    const idItem = `fic-${cli.id}`;
+                    const lida = notificacoesLidas.includes(idItem);
+
+                    return (
+                      <div
+                        key={idItem}
+                        onClick={() => {
+                          marcarComoLida(idItem);
+                          irParaClientes?.(cli.nome);
+                        }}
+                        className={`p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer group ${
+                          lida
+                            ? 'bg-gray-50/50 opacity-65 hover:opacity-100'
+                            : 'hover:bg-blue-50/30'
+                        }`}
+                      >
+                        <div className="flex items-start gap-4 min-w-0">
+                          <div className="relative flex h-3 w-3 mt-1.5 shrink-0">
+                            <span
+                              className={`inline-flex rounded-full h-3 w-3 transition-all ${
+                                lida
+                                  ? 'bg-gray-300'
+                                  : 'bg-blue-500 animate-pulse ring-4 ring-blue-100 shadow-[0_0_10px_rgba(59,130,246,0.7)]'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="min-w-0">
+                            <h4
+                              className={`font-bold ${
+                                lida
+                                  ? 'text-gray-500'
+                                  : 'text-gray-800 group-hover:text-blue-700'
+                              }`}
+                            >
+                              Nova ficha de anamnese recebida
+                            </h4>
+                            <p className="text-sm text-gray-500 mt-0.5">
+                              <strong>{cli.nome}</strong> preencheu e assinou a
+                              ficha de anamnese. Chame para agendar.
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => alternarLida(idItem, e)}
+                          title={
+                            lida ? 'Marcar como não lida' : 'Marcar como lida'
+                          }
+                          className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
+                            lida
+                              ? 'bg-white text-gray-500 border-gray-200 hover:text-blue-600 hover:border-blue-300'
+                              : 'bg-white text-gray-600 border-gray-200 hover:bg-green-50 hover:text-green-700 hover:border-green-300'
+                          }`}
+                        >
+                          {lida ? 'Reabrir' : 'Lida'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {/* NOTIFICAÇÕES DE CICATRIZAÇÃO: MARCO DE 7 DIAS E 30 DIAS */}
+                  {cicatrizacoesVisiveis.map((item) => {
+                    const lida = notificacoesLidas.includes(item.id);
+                    const ehTrinta = item.marco === 30;
+                    const estiloBarra = obterEstiloBarra(
+                      item.diasPassados,
+                      item.porcentagem
+                    );
+
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          marcarComoLida(item.id);
+                          irParaClientes?.(item.clienteNome);
+                        }}
+                        className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors cursor-pointer group ${
+                          lida
+                            ? 'bg-gray-50/50 opacity-65 hover:opacity-100'
+                            : ehTrinta
+                            ? 'hover:bg-emerald-50/40'
+                            : 'hover:bg-amber-50/40'
+                        }`}
+                      >
+                        <div className="flex items-start gap-4 min-w-0 flex-1">
+                          <div className="relative flex h-3 w-3 mt-1.5 shrink-0">
+                            {!lida && (
+                              <span
+                                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                                  ehTrinta ? 'bg-emerald-400' : 'bg-amber-400'
+                                }`}
+                              />
+                            )}
+                            <span
+                              className={`relative inline-flex rounded-full h-3 w-3 ${
+                                lida
+                                  ? 'bg-gray-300'
+                                  : ehTrinta
+                                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]'
+                                  : 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.6)]'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4
+                                className={`font-bold ${
+                                  lida
+                                    ? 'text-gray-500'
+                                    : ehTrinta
+                                    ? 'text-gray-800 group-hover:text-emerald-700'
+                                    : 'text-gray-800 group-hover:text-amber-700'
+                                }`}
+                              >
+                                {ehTrinta
+                                  ? 'Cicatrização de 30 Dias Concluída'
+                                  : 'Acompanhamento de 7 Dias'}
+                              </h4>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                  ehTrinta
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {ehTrinta
+                                  ? '100% cicatrizada'
+                                  : `Dia ${item.diasPassados}/30 • ${item.porcentagem}%`}
+                              </span>
+                            </div>
+
+                            <p className="text-sm text-gray-500 mt-0.5">
+                              <strong>{item.clienteNome}</strong> • Tattoo
+                              &ldquo;{item.descricaoTattoo}&rdquo; feita em{' '}
+                              {item.dataSessao}.{' '}
+                              {ehTrinta
+                                ? 'Peça uma foto cicatrizada!'
+                                : 'Pergunte como está a casquinha e os cuidados.'}
+                            </p>
+
+                            <div className="mt-2 max-w-xs h-1.5 w-full bg-gray-100 rounded-full overflow-hidden border border-gray-200/70">
+                              <div
+                                className="h-full rounded-full transition-all duration-500"
+                                style={estiloBarra}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              enviarMensagemCicatrizacao(item, e)
+                            }
+                            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg text-white shadow-2xs transition-colors ${
+                              ehTrinta
+                                ? 'bg-emerald-600 hover:bg-emerald-700'
+                                : 'bg-amber-500 hover:bg-amber-600'
+                            }`}
+                          >
+                            <Icone tipo="whatsapp" className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => alternarLida(item.id, e)}
+                            title={
+                              lida ? 'Marcar como não lida' : 'Marcar como lida'
+                            }
+                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-colors ${
+                              lida
+                                ? 'bg-white text-gray-500 border-gray-200 hover:text-blue-600 hover:border-blue-300'
+                                : 'bg-white text-gray-600 border-gray-200 hover:bg-green-50 hover:text-green-700 hover:border-green-300'
+                            }`}
+                          >
+                            {lida ? 'Reabrir' : 'Feito'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 3. ATENÇÃO RÁPIDA */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
@@ -947,80 +1228,83 @@ export default function Dashboard({
             </div>
           )}
 
-          {pendentesPosVenda.length > 0 && (
-            <div className="bg-green-50/70 border border-green-200 rounded-xl overflow-hidden transition-all">
+          {/* RADAR DE CICATRIZAÇÕES ATIVAS (0 A 29 DIAS) */}
+          {cicatrizacoesEmAndamento.length > 0 && (
+            <div className="bg-amber-50/60 border border-amber-200 rounded-xl overflow-hidden transition-all">
               <button
                 type="button"
-                onClick={() => setPosVendaExpandido(!posVendaExpandido)}
-                className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-green-100/70 transition-colors"
+                onClick={() =>
+                  setCicatrizacaoExpandida(!cicatrizacaoExpandida)
+                }
+                className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-amber-100/50 transition-colors"
               >
                 <div className="flex items-center gap-3">
                   <Icone
-                    tipo="whatsapp"
-                    className="w-5 h-5 text-green-600 shrink-0"
+                    tipo="sessoes"
+                    className="w-5 h-5 text-amber-600 shrink-0"
                   />
-                  <span className="font-medium text-green-800 text-sm">
+                  <span className="font-medium text-amber-900 text-sm">
                     <strong>
-                      {pendentesPosVenda.length}{' '}
-                      {pendentesPosVenda.length === 1
-                        ? 'tattoo completou'
-                        : 'tattoos completaram'}
+                      {cicatrizacoesEmAndamento.length}{' '}
+                      {cicatrizacoesEmAndamento.length === 1
+                        ? 'tattoo em fase'
+                        : 'tattoos em fase'}
                     </strong>{' '}
-                    30 dias hoje. Envie mensagem de pós-venda.
+                    de cicatrização (acompanhamento de 30 dias).
                   </span>
                 </div>
-                <span className="text-xs font-bold text-green-700 bg-white border border-green-200 px-2.5 py-1 rounded-lg shrink-0">
-                  {posVendaExpandido ? 'Fechar' : 'Ver lista'}
+                <span className="text-xs font-bold text-amber-800 bg-white border border-amber-200 px-2.5 py-1 rounded-lg shrink-0">
+                  {cicatrizacaoExpandida ? 'Fechar' : 'Ver barras'}
                 </span>
               </button>
 
-              {posVendaExpandido && (
-                <div className="px-4 pb-4 pt-1 border-t border-green-200/70 space-y-2.5 animate-in slide-in-from-top-2">
-                  {pendentesPosVenda.map((item) => (
+              {cicatrizacaoExpandida && (
+                <div className="px-4 pb-4 pt-2 border-t border-amber-200/70 space-y-2.5 animate-in slide-in-from-top-2">
+                  {cicatrizacoesEmAndamento.map((item) => (
                     <div
-                      key={item.id}
-                      className="bg-white p-3.5 rounded-xl border border-green-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                      key={item.sessaoId}
+                      onClick={() => irParaClientes?.(item.clienteNome)}
+                      className="bg-white p-3.5 rounded-xl border border-amber-200/80 space-y-2 cursor-pointer hover:border-amber-400 transition-colors shadow-2xs"
                     >
-                      <div>
-                        <p className="font-bold text-gray-800 text-sm">
-                          {item.clienteNome}
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          {item.descricaoTattoo} • Feita em {item.dataSessao}
-                        </p>
+                      <div className="flex justify-between items-center gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-gray-800 text-sm truncate">
+                            {item.clienteNome}
+                          </p>
+                          <p className="text-xs text-gray-500 truncate">
+                            {item.descricaoTattoo} • Feita em {item.dataSessao}
+                          </p>
+                        </div>
+                        <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-1 rounded-lg shrink-0">
+                          Dia {item.diasPassados}/30 ({item.porcentagem}%)
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => enviarMensagemPosVenda(item)}
-                          className="flex-1 sm:flex-none bg-green-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-1.5"
+                      <div className="relative pt-0.5 pb-2.5">
+                        <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden border border-gray-200/70">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={obterEstiloBarra(
+                              item.diasPassados,
+                              item.porcentagem
+                            )}
+                          />
+                        </div>
+                        <div
+                          className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
+                          style={{ left: '23.33%' }}
                         >
-                          <Icone tipo="whatsapp" className="w-3.5 h-3.5" />
-                          <span>Enviar WhatsApp</span>
-                        </button>
-
-                        {irParaClientes && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              darBaixaManualPosVenda(item.id);
-                              irParaClientes(item.clienteNome);
-                            }}
-                            className="px-2.5 py-2 bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-bold rounded-lg transition-colors"
-                          >
-                            Ficha
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => darBaixaManualPosVenda(item.id)}
-                          title="Dar baixa"
-                          className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-green-700 hover:bg-green-50 rounded-lg"
-                        >
-                          <Icone tipo="check" className="w-4 h-4" />
-                        </button>
+                          <span
+                            className={`w-1 h-3 rounded-full border border-white ${
+                              item.diasPassados >= 7
+                                ? 'bg-amber-500'
+                                : 'bg-gray-400'
+                            }`}
+                          />
+                          <span className="text-[9px] font-bold text-gray-400 leading-none mt-0.5">
+                            7d
+                          </span>
+                        </div>
                       </div>
                     </div>
                   ))}
