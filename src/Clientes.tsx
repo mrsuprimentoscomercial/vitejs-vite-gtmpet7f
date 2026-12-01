@@ -596,7 +596,22 @@ export default function Clientes({
               <span>Copiar</span>
             </button>
           </div>
-
+<div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center gap-3 shadow-sm">
+  <div>
+    <p className="font-semibold text-emerald-900">Orçamento Online</p>
+    <p className="text-sm text-emerald-700">Envie o link para o cliente solicitar um orçamento.</p>
+  </div>
+  <button
+    onClick={() => {
+      navigator.clipboard.writeText(`${window.location.origin}/?orcamento`);
+      aviso('Link de orçamento copiado para a área de transferência!', 'sucesso');
+    }}
+    className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 text-emerald-700 px-4 py-2 rounded-lg shadow-sm hover:bg-emerald-50 font-medium text-sm transition-colors shrink-0"
+  >
+    <Icone tipo="link" className="w-4 h-4" />
+    <span>Copiar</span>
+  </button>
+</div>
           {leads.length > 0 && (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 bg-orange-50/40 flex items-center gap-2">
