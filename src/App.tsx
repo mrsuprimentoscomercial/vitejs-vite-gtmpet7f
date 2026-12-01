@@ -455,7 +455,7 @@ useEffect(() => {
         </div>
       </header>
 
-   <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-30 md:px-6 md:pt-6 md:pb-32">
+   <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-24 md:px-6 md:pt-6 md:pb-28">
         {carregando ? (
           <div className="flex flex-col items-center justify-center py-20 text-gray-400 space-y-3">
             <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
