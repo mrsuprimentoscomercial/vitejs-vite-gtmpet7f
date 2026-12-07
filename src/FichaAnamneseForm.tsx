@@ -1,15 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
+import type { DadosFichaImportada } from './importarFichaPdf';
 
 interface FichaProps {
   nomeInicial?: string;
   telefoneInicial?: string;
   estudioPadrao?: 'Baiersart' | 'Red Fox';
+  dadosImportados?: DadosFichaImportada | null;
   onSalvarConcluir?: (dadosCliente: any) => void | Promise<void>;
   onCancelar?: () => void;
 }
 
-const PERGUNTAS_SAUDE = [
+// Sempre que remover ou adicionar uma pergunta aqui, o importador de PDF acompanha automaticamente
+export const PERGUNTAS_SAUDE = [
   { id: 1, texto: 'É portador de Diabetes? Fez hemograma a menos de um ano?' },
   { id: 2, texto: 'Faz uso de medicamentos ou cirurgia a menos de 6 meses?' },
   { id: 3, texto: 'Pressão Arterial? É Epilético?' },
@@ -20,6 +23,25 @@ const PERGUNTAS_SAUDE = [
   { id: 8, texto: 'Já teve cicatrização por quelóide?' },
   { id: 11, texto: 'Autoriza a divulgação da imagem em nossa rede social?' },
   { id: 12, texto: 'Como soube do evento? (Participação em Flash Day / Evento)' }
+];
+
+const OPCOES_COMO_CONHECEU = [
+  'Instagram',
+  'Indicação de amigo',
+  'Google / Maps',
+  'Passando na frente',
+  'Evento / Flash Day'
+];
+
+const OPCOES_PROFISSIONAL = ['Baiers (Artista Principal)', 'Convidado / Guest'];
+
+const OPCOES_REGIAO = [
+  'Braço / Antebraço',
+  'Perna / Coxa / Panturrilha',
+  'Costas / Ombro',
+  'Peito / Costela',
+  'Mão / Pescoço / Rosto',
+  'Outra região'
 ];
 
 const TERMOS_TEXTO =
@@ -49,14 +71,12 @@ type DadosDocumento = {
   assinaturaImg: string | null;
 };
 
-// Gera PDF estilizado com cabeçalho, blocos e badges coloridos
 const gerarPDFEstilizado = (docDados: DadosDocumento) => {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const isRedFox = docDados.estudio === 'Red Fox';
   const corPrimaria: [number, number, number] = isRedFox ? [234, 88, 12] : [30, 58, 138];
   const nomeEstudio = isRedFox ? 'THE RED FOX TATTOO' : 'BAIERSART TATTOO STUDIO';
 
-  // Cabeçalho estilizado
   doc.setFillColor(...corPrimaria);
   doc.rect(0, 0, 210, 30, 'F');
 
@@ -89,7 +109,6 @@ const gerarPDFEstilizado = (docDados: DadosDocumento) => {
     y += 8;
   };
 
-  // 1. Dados pessoais
   tituloSecao('1. IDENTIFICAÇÃO DO CLIENTE');
   doc.setFontSize(9);
 
@@ -118,13 +137,11 @@ const gerarPDFEstilizado = (docDados: DadosDocumento) => {
   doc.text(endLinhas, 42, y);
   y += endLinhas.length * 4.5 + 4;
 
-  // 2. Procedimento
   tituloSecao('2. DADOS DO PROCEDIMENTO');
   linhaDupla('Profissional:', docDados.profissional, 'Serviço:', docDados.servico);
   linhaDupla('Região:', docDados.regiaoCorpo, 'Descrição:', docDados.descricaoProcedimento);
   y += 2;
 
-  // 3. Avaliação de saúde
   tituloSecao('3. AVALIAÇÃO DE SAÚDE');
   docDados.respostas.forEach((item, idx) => {
     const obsTexto = item.obs ? ` — Obs: ${item.obs}` : '';
@@ -146,7 +163,6 @@ const gerarPDFEstilizado = (docDados: DadosDocumento) => {
     doc.setFontSize(8.5);
     doc.text(linhasPergunta, 16, y);
 
-    // Badge SIM / NÃO
     const resp = (item.resposta || 'N/R').toUpperCase();
     const isSim = resp === 'SIM';
     doc.setFillColor(isSim ? 254 : 220, isSim ? 226 : 252, isSim ? 226 : 231);
@@ -161,7 +177,6 @@ const gerarPDFEstilizado = (docDados: DadosDocumento) => {
 
   y += 4;
 
-  // 4. Termos e assinatura
   tituloSecao('4. TERMO DE RESPONSABILIDADE E ASSINATURA');
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -174,12 +189,12 @@ const gerarPDFEstilizado = (docDados: DadosDocumento) => {
   doc.text(termosLinhas, 16, y);
   y += termosLinhas.length * 3.4 + 6;
 
-  // Caixa de assinatura
   doc.setDrawColor(209, 213, 219);
   doc.roundedRect(14, y, 182, 28, 2, 2);
 
   if (docDados.assinaturaImg) {
-    doc.addImage(docDados.assinaturaImg, 'PNG', 72, y + 2, 66, 17);
+    const formatoImg = docDados.assinaturaImg.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+    doc.addImage(docDados.assinaturaImg, formatoImg, 72, y + 2, 66, 17);
   } else {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
@@ -202,48 +217,94 @@ export default function FichaAnamneseForm({
   nomeInicial = '',
   telefoneInicial = '',
   estudioPadrao = 'Baiersart',
+  dadosImportados = null,
   onSalvarConcluir,
   onCancelar
 }: FichaProps) {
-  const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox'>(estudioPadrao);
+  const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox'>(
+    dadosImportados?.estudio || estudioPadrao
+  );
   const [salvando, setSalvando] = useState(false);
   const [mostrarDocumento, setMostrarDocumento] = useState(false);
 
-  const [nome, setNome] = useState(nomeInicial);
-  const [cpf, setCpf] = useState('');
-  const [rg, setRg] = useState('');
-  const [nascimento, setNascimento] = useState('');
-  const [sexo, setSexo] = useState('');
-  const [whatsapp, setWhatsapp] = useState(telefoneInicial);
-  const [email, setEmail] = useState('');
-  const [cep, setCep] = useState('');
-  const [endereco, setEndereco] = useState('');
-  const [bairro, setBairro] = useState('');
-  const [cidade, setCidade] = useState('');
-  const [uf, setUf] = useState('');
-  const [tipoSanguineo, setTipoSanguineo] = useState('Não sei / não informar');
-  const [comoConheceu, setComoConheceu] = useState('');
+  const [nome, setNome] = useState(dadosImportados?.nome || nomeInicial);
+  const [cpf, setCpf] = useState(dadosImportados?.cpf || '');
+  const [rg, setRg] = useState(dadosImportados?.rg || '');
+  const [nascimento, setNascimento] = useState(dadosImportados?.nascimento || '');
+  const [sexo, setSexo] = useState(dadosImportados?.sexo || '');
+  const [whatsapp, setWhatsapp] = useState(dadosImportados?.whatsapp || telefoneInicial);
+  const [email, setEmail] = useState(dadosImportados?.email || '');
+  const [cep, setCep] = useState(dadosImportados?.cep || '');
+  const [endereco, setEndereco] = useState(dadosImportados?.endereco || '');
+  const [bairro, setBairro] = useState(dadosImportados?.bairro || '');
+  const [cidade, setCidade] = useState(dadosImportados?.cidade || '');
+  const [uf, setUf] = useState(dadosImportados?.uf || '');
+  const [tipoSanguineo, setTipoSanguineo] = useState(
+    dadosImportados?.tipoSanguineo || 'Não sei / não informar'
+  );
+  const [comoConheceu, setComoConheceu] = useState(dadosImportados?.comoConheceu || '');
   const [fotoCliente, setFotoCliente] = useState<string | null>(null);
 
-  const [profissional, setProfissional] = useState('Baiers (Artista Principal)');
-  const [servico, setServico] = useState('Tatuagem');
-  const [descricaoProcedimento, setDescricaoProcedimento] = useState('');
-  const [regiaoCorpo, setRegiaoCorpo] = useState('');
+  const [profissional, setProfissional] = useState(
+    dadosImportados?.profissional || 'Baiers (Artista Principal)'
+  );
+  const [servico, setServico] = useState(dadosImportados?.servico || 'Tatuagem');
+  const [descricaoProcedimento, setDescricaoProcedimento] = useState(
+    dadosImportados?.descricaoProcedimento || ''
+  );
+  const [regiaoCorpo, setRegiaoCorpo] = useState(dadosImportados?.regiaoCorpo || '');
 
   const [respostasSaude, setRespostasSaude] = useState<{
     [id: number]: { resposta: 'Sim' | 'Não' | ''; obs: string };
-  }>({});
+  }>(dadosImportados?.respostasSaude || {});
 
-  const [aceiteVerdadeiro, setAceiteVerdadeiro] = useState(false);
-  const [aceiteLGPD, setAceiteLGPD] = useState(false);
+  const [aceiteVerdadeiro, setAceiteVerdadeiro] = useState(Boolean(dadosImportados));
+  const [aceiteLGPD, setAceiteLGPD] = useState(Boolean(dadosImportados));
   const [usarAssinaturaManual, setUsarAssinaturaManual] = useState(false);
-  const [assinaturaDataUrl, setAssinaturaDataUrl] = useState<string | null>(null);
+  const [assinaturaDataUrl, setAssinaturaDataUrl] = useState<string | null>(
+    dadosImportados?.assinaturaImg || null
+  );
+  const [assinaturaTipoImportada, setAssinaturaTipoImportada] = useState<string | null>(
+    dadosImportados?.assinaturaTipo || null
+  );
   const [desenhando, setDesenhando] = useState(false);
 
   const [docFrente, setDocFrente] = useState<string | null>(null);
   const [docVerso, setDocVerso] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Atualiza campos caso um PDF novo seja importado com o formulário já montado
+  useEffect(() => {
+    if (!dadosImportados) return;
+    setEstudio(dadosImportados.estudio || estudioPadrao);
+    if (dadosImportados.nome) setNome(dadosImportados.nome);
+    if (dadosImportados.cpf) setCpf(dadosImportados.cpf);
+    if (dadosImportados.rg) setRg(dadosImportados.rg);
+    if (dadosImportados.nascimento) setNascimento(dadosImportados.nascimento);
+    if (dadosImportados.sexo) setSexo(dadosImportados.sexo);
+    if (dadosImportados.whatsapp) setWhatsapp(dadosImportados.whatsapp);
+    if (dadosImportados.email) setEmail(dadosImportados.email);
+    if (dadosImportados.cep) setCep(dadosImportados.cep);
+    if (dadosImportados.endereco) setEndereco(dadosImportados.endereco);
+    if (dadosImportados.bairro) setBairro(dadosImportados.bairro);
+    if (dadosImportados.cidade) setCidade(dadosImportados.cidade);
+    if (dadosImportados.uf) setUf(dadosImportados.uf);
+    if (dadosImportados.tipoSanguineo) setTipoSanguineo(dadosImportados.tipoSanguineo);
+    if (dadosImportados.comoConheceu) setComoConheceu(dadosImportados.comoConheceu);
+    if (dadosImportados.profissional) setProfissional(dadosImportados.profissional);
+    if (dadosImportados.servico) setServico(dadosImportados.servico);
+    if (dadosImportados.regiaoCorpo) setRegiaoCorpo(dadosImportados.regiaoCorpo);
+    if (dadosImportados.descricaoProcedimento) {
+      setDescricaoProcedimento(dadosImportados.descricaoProcedimento);
+    }
+    setRespostasSaude(dadosImportados.respostasSaude || {});
+    setAceiteVerdadeiro(true);
+    setAceiteLGPD(true);
+    setUsarAssinaturaManual(false);
+    setAssinaturaDataUrl(dadosImportados.assinaturaImg || null);
+    setAssinaturaTipoImportada(dadosImportados.assinaturaTipo || null);
+  }, [dadosImportados, estudioPadrao]);
 
   const buscarCep = async (valorCep: string) => {
     const limpo = valorCep.replace(/\D/g, '');
@@ -270,7 +331,6 @@ export default function FichaAnamneseForm({
     reader.readAsDataURL(file);
   };
 
-  // Configura o canvas em alta densidade (HD/Retina/4K)
   useEffect(() => {
     if (!usarAssinaturaManual || !canvasRef.current) return;
     const canvas = canvasRef.current;
@@ -326,6 +386,7 @@ export default function FichaAnamneseForm({
     setDesenhando(false);
     if (canvasRef.current) {
       setAssinaturaDataUrl(canvasRef.current.toDataURL('image/png'));
+      setAssinaturaTipoImportada(null);
     }
   };
 
@@ -334,8 +395,18 @@ export default function FichaAnamneseForm({
     const ctx = canvas?.getContext('2d');
     if (canvas && ctx) {
       ctx.clearRect(0, 0, 500, 160);
-      setAssinaturaDataUrl(null);
     }
+    setAssinaturaDataUrl(null);
+  };
+
+  const resolverTipoAssinatura = () => {
+    if (usarAssinaturaManual && assinaturaDataUrl) {
+      return 'Assinado à mão digitalmente';
+    }
+    if (assinaturaTipoImportada) {
+      return assinaturaTipoImportada;
+    }
+    return 'Aceite Eletrônico Validado';
   };
 
   const montarDadosDocumento = (): DadosDocumento => {
@@ -366,10 +437,7 @@ export default function FichaAnamneseForm({
         resposta: respostasSaude[p.id]?.resposta || 'Não respondida',
         obs: respostasSaude[p.id]?.obs || ''
       })),
-      assinaturaTipo:
-        usarAssinaturaManual && assinaturaDataUrl
-          ? 'Assinado à mão digitalmente'
-          : 'Aceite Eletrônico Validado',
+      assinaturaTipo: resolverTipoAssinatura(),
       assinaturaImg: assinaturaDataUrl
     };
   };
@@ -426,7 +494,7 @@ export default function FichaAnamneseForm({
         sexo,
         telefone: whatsapp.trim(),
         email: email.trim(),
-        instagram: email.trim() || '@cliente',
+        instagram: '',
         cep: cep.trim(),
         endereco: endereco.trim(),
         bairro: bairro.trim(),
@@ -440,10 +508,7 @@ export default function FichaAnamneseForm({
         descricaoProcedimento: descricaoProcedimento.trim(),
         alertasSaude: alertasDetectados,
         respostasResumo: listaRespostasCompletas,
-        assinaturaTipo:
-          usarAssinaturaManual && assinaturaDataUrl
-            ? 'Assinado à mão digitalmente'
-            : 'Aceite Eletrônico Validado',
+        assinaturaTipo: resolverTipoAssinatura(),
         assinaturaImg: assinaturaDataUrl
       });
 
@@ -452,10 +517,33 @@ export default function FichaAnamneseForm({
   };
 
   const docAtual = mostrarDocumento ? montarDadosDocumento() : null;
+  const perguntasFaltantes = PERGUNTAS_SAUDE.filter((p) => !respostasSaude[p.id]?.resposta).length;
 
   return (
     <>
       <form onSubmit={validarEConcluir} className="space-y-8 text-left">
+        {dadosImportados && (
+          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1.5 animate-in fade-in">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-sm font-bold text-indigo-900">
+                Ficha importada: {dadosImportados.arquivoNome}
+              </p>
+              <span className="text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                {dadosImportados.camposPreenchidos} campos • {dadosImportados.perguntasPreenchidas}/
+                {PERGUNTAS_SAUDE.length} perguntas lidas
+              </span>
+            </div>
+            <p className="text-xs text-indigo-700 leading-relaxed">
+              Os dados encontrados no PDF foram preenchidos automaticamente abaixo. Confira se está
+              tudo certo
+              {perguntasFaltantes > 0
+                ? ` e complete as ${perguntasFaltantes} pergunta(s) de saúde em aberto`
+                : ''}{' '}
+              antes de clicar em <strong>Salvar Ficha de Anamnese</strong>.
+            </p>
+          </div>
+        )}
+
         <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-xs font-bold text-blue-900 uppercase">
@@ -673,11 +761,14 @@ export default function FichaAnamneseForm({
                 className={INPUT_CLASS}
               >
                 <option value="">Selecione</option>
-                <option value="Instagram">Instagram</option>
-                <option value="Indicação de amigo">Indicação de amigo</option>
-                <option value="Google / Maps">Google / Maps</option>
-                <option value="Passando na frente">Passando na frente</option>
-                <option value="Evento / Flash Day">Evento / Flash Day</option>
+                {OPCOES_COMO_CONHECEU.map((op) => (
+                  <option key={op} value={op}>
+                    {op}
+                  </option>
+                ))}
+                {comoConheceu && !OPCOES_COMO_CONHECEU.includes(comoConheceu) && (
+                  <option value={comoConheceu}>{comoConheceu}</option>
+                )}
               </select>
             </div>
 
@@ -716,8 +807,14 @@ export default function FichaAnamneseForm({
                 onChange={(e) => setProfissional(e.target.value)}
                 className={INPUT_CLASS}
               >
-                <option value="Baiers (Artista Principal)">Baiers (Artista Principal)</option>
-                <option value="Convidado / Guest">Convidado / Guest</option>
+                {OPCOES_PROFISSIONAL.map((op) => (
+                  <option key={op} value={op}>
+                    {op}
+                  </option>
+                ))}
+                {profissional && !OPCOES_PROFISSIONAL.includes(profissional) && (
+                  <option value={profissional}>{profissional}</option>
+                )}
               </select>
             </div>
 
@@ -745,12 +842,14 @@ export default function FichaAnamneseForm({
                 className={INPUT_CLASS}
               >
                 <option value="">Selecione</option>
-                <option value="Braço / Antebraço">Braço / Antebraço</option>
-                <option value="Perna / Coxa / Panturrilha">Perna / Coxa / Panturrilha</option>
-                <option value="Costas / Ombro">Costas / Ombro</option>
-                <option value="Peito / Costela">Peito / Costela</option>
-                <option value="Mão / Pescoço / Rosto">Mão / Pescoço / Rosto</option>
-                <option value="Outra região">Outra região</option>
+                {OPCOES_REGIAO.map((op) => (
+                  <option key={op} value={op}>
+                    {op}
+                  </option>
+                ))}
+                {regiaoCorpo && !OPCOES_REGIAO.includes(regiaoCorpo) && (
+                  <option value={regiaoCorpo}>{regiaoCorpo}</option>
+                )}
               </select>
             </div>
 
@@ -908,6 +1007,39 @@ export default function FichaAnamneseForm({
             </div>
           </label>
 
+          {/* PRÉVIA DA ASSINATURA EXTRAÍDA DO PDF */}
+          {assinaturaDataUrl && !usarAssinaturaManual && (
+            <div className="p-4 border border-emerald-200 rounded-xl bg-emerald-50/60 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sm text-emerald-900">
+                    Assinatura extraída do PDF
+                  </p>
+                  <p className="text-xs text-emerald-700">
+                    {assinaturaTipoImportada || 'Recorte leve salvo na ficha virtual'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssinaturaDataUrl(null);
+                    setAssinaturaTipoImportada('Importado PDF • Aceite Eletrônico');
+                  }}
+                  className="text-xs font-bold text-red-600 bg-white border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-colors"
+                >
+                  Remover recorte
+                </button>
+              </div>
+              <div className="bg-white border border-emerald-200 rounded-lg p-3 inline-block">
+                <img
+                  src={assinaturaDataUrl}
+                  alt="Assinatura extraída do PDF"
+                  className="max-h-24 object-contain"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="p-4 border border-gray-200 rounded-xl bg-gray-50/70 space-y-3">
             <label className="flex items-center gap-3 cursor-pointer">
               <input
@@ -1023,7 +1155,6 @@ export default function FichaAnamneseForm({
         </div>
       </form>
 
-      {/* PRÉ-VISUALIZAÇÃO ESTILO DOCUMENTO OFICIAL (CANVA DA FICHA) */}
       {mostrarDocumento && docAtual && (
         <div
           onClick={() => setMostrarDocumento(false)}
@@ -1057,7 +1188,6 @@ export default function FichaAnamneseForm({
 
             <div className="p-4 sm:p-6 overflow-y-auto">
               <div className="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden text-left">
-                {/* Cabeçalho do documento */}
                 <div
                   className={`px-6 py-5 text-white ${
                     docAtual.estudio === 'Red Fox' ? 'bg-orange-600' : 'bg-blue-900'
@@ -1077,7 +1207,6 @@ export default function FichaAnamneseForm({
                 </div>
 
                 <div className="p-6 space-y-6 text-xs text-gray-700">
-                  {/* Bloco 1 */}
                   <div>
                     <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
                       1. Identificação do Cliente
@@ -1118,7 +1247,6 @@ export default function FichaAnamneseForm({
                     </div>
                   </div>
 
-                  {/* Bloco 2 */}
                   <div>
                     <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
                       2. Dados do Procedimento
@@ -1143,7 +1271,6 @@ export default function FichaAnamneseForm({
                     </div>
                   </div>
 
-                  {/* Bloco 3 */}
                   <div>
                     <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
                       3. Avaliação de Saúde
@@ -1178,7 +1305,6 @@ export default function FichaAnamneseForm({
                     </div>
                   </div>
 
-                  {/* Bloco 4 */}
                   <div>
                     <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-2">
                       4. Termo e Assinatura

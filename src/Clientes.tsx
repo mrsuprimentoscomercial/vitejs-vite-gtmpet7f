@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo, useId } from 'react';
+import React, { useState, useEffect, useMemo, useId, useRef } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
-import FichaAnamneseForm from './FichaAnamneseForm';
+import FichaAnamneseForm, { PERGUNTAS_SAUDE } from './FichaAnamneseForm';
 import { clienteParaDocumento, ModalDocumentoFicha } from './DocumentoFicha';
+import { extrairDadosFichaPdf, type DadosFichaImportada } from './importarFichaPdf';
 import type { ClientePerfil, SessaoHistorico } from './types';
 
 interface ClientesProps {
@@ -70,7 +71,6 @@ const obterUltimaSessao = (sessoes: SessaoHistorico[]): SessaoHistorico | null =
   return maisRecente;
 };
 
-// Geometria simétrica de 16 pontas para o selo estilo lacre de carta
 const PONTOS_SELO_ESTRELADO = Array.from({ length: 32 }, (_, i) => {
   const angulo = (i * Math.PI) / 16;
   const raio = i % 2 === 0 ? 22.2 : 18.2;
@@ -114,7 +114,6 @@ const SeloCicatrizada = ({
           </linearGradient>
         </defs>
 
-        {/* Corpo estrelado tipo lacre */}
         <polygon
           points={PONTOS_SELO_ESTRELADO}
           fill={`url(#${gradCorpoId})`}
@@ -123,7 +122,6 @@ const SeloCicatrizada = ({
           strokeLinejoin="round"
         />
 
-        {/* Sulco interno de relevo do lacre */}
         <circle
           cx="24"
           cy="24"
@@ -134,7 +132,6 @@ const SeloCicatrizada = ({
           strokeWidth="1.4"
         />
 
-        {/* Anel cerimonial pontilhado estilo selo de carta */}
         <circle
           cx="24"
           cy="24"
@@ -146,7 +143,6 @@ const SeloCicatrizada = ({
           strokeDasharray="2.2 1.8"
         />
 
-        {/* Brilho superior do esmalte/cera */}
         <path
           d="M 16 15.5 A 10 10 0 0 1 31 15"
           fill="none"
@@ -156,7 +152,6 @@ const SeloCicatrizada = ({
           strokeLinecap="round"
         />
 
-        {/* Check central em alto-relevo */}
         <polyline
           points="17.8 24.5 22.1 28.8 30.5 19.8"
           fill="none"
@@ -180,12 +175,10 @@ const BarraCicatrizacao = ({
   const dias = calcularDiasCicatrizacao(dataSessao);
   if (dias === null) return null;
 
-  // Na listagem da Carteira de Clientes, após 45 dias a barra recolhe e fica apenas o selo ao lado do nome
   if (dias >= 45 && ocultarApos45Dias) {
     return null;
   }
 
-  // Dentro do histórico de Sessões do perfil, após 45 dias mostra o selo em formato de assinatura
   if (dias >= 45) {
     return (
       <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
@@ -244,7 +237,6 @@ const BarraCicatrizacao = ({
           />
         </div>
 
-        {/* Marco de 7 dias (23.33%) */}
         <div
           className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
           style={{ left: '23.33%' }}
@@ -272,7 +264,6 @@ const BarraCicatrizacao = ({
           </span>
         </div>
 
-        {/* Marco final de 30 dias */}
         <span
           className={`absolute right-0 bottom-0 text-[9px] font-bold leading-none ${
             dias >= 30 ? 'text-emerald-700' : 'text-gray-400'
@@ -319,7 +310,7 @@ const formatarTelefone = (fone: string) => {
 
 const formatarInsta = (insta: string) => {
   const limpo = (insta || '').trim();
-  if (!limpo || limpo === '-' || limpo === '@lead') return '';
+  if (!limpo || limpo === '-' || limpo === '@lead' || limpo === '@cliente') return '';
   return limpo.startsWith('@') ? limpo : `@${limpo}`;
 };
 
@@ -337,7 +328,10 @@ const montarPayloadBanco = (dados: any, status: string, base?: ClientePerfil) =>
   sexo: dados.sexo,
   tipo_sanguineo: dados.tipoSanguineo,
   como_conheceu: dados.comoConheceu,
-  instagram: dados.instagram || base?.instagram,
+  instagram:
+    dados.instagram && dados.instagram !== '@cliente'
+      ? dados.instagram
+      : base?.instagram || '-',
   telefone: dados.telefone || base?.telefone,
   email: dados.email,
   cep: dados.cep,
@@ -396,6 +390,15 @@ const Icone = ({ tipo, className = 'w-4 h-4' }: { tipo: string; className?: stri
         <svg {...props}>
           <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
           <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+      );
+    case 'importar':
+      return (
+        <svg {...props}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <path d="M12 18v-6" />
+          <path d="m9 15 3-3 3 3" />
         </svg>
       );
     case 'fogo':
@@ -530,6 +533,12 @@ export default function Clientes({
   const [busca, setBusca] = useState('');
   const [verDocumento, setVerDocumento] = useState(false);
 
+  // Estados do Importador de Ficha PDF
+  const inputPdfRef = useRef<HTMLInputElement>(null);
+  const destinoImportacaoRef = useRef<'novo' | 'existente'>('novo');
+  const [importandoPdf, setImportandoPdf] = useState(false);
+  const [dadosPdfImportado, setDadosPdfImportado] = useState<DadosFichaImportada | null>(null);
+
   // Estados do Card de Briefing / Pré-Orçamento
   const [valorOrcamentoInput, setValorOrcamentoInput] = useState('');
   const [incluirSinalMsg, setIncluirSinalMsg] = useState(true);
@@ -580,6 +589,44 @@ export default function Clientes({
 
     return { leads: listaLeads, fidelizados: listaFidelizados };
   }, [clientes, busca]);
+
+  const abrirSeletorImportarPdf = (destino: 'novo' | 'existente') => {
+    destinoImportacaoRef.current = destino;
+    inputPdfRef.current?.click();
+  };
+
+  const aoSelecionarPdfFicha = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      aviso('Selecione um arquivo PDF válido para importar a ficha.', 'aviso');
+      return;
+    }
+
+    setImportandoPdf(true);
+    try {
+      const extraido = await extrairDadosFichaPdf(file, PERGUNTAS_SAUDE);
+      setDadosPdfImportado(extraido);
+
+      if (destinoImportacaoRef.current === 'existente' && clienteAtivo) {
+        setModo('preencher_existente');
+      } else {
+        setModo('nova_ficha');
+      }
+
+      aviso(
+        `Ficha lida! ${extraido.camposPreenchidos} campos e ${extraido.perguntasPreenchidas} perguntas preenchidos para revisão.`,
+        'sucesso'
+      );
+    } catch (err) {
+      console.error('Erro ao ler PDF da ficha:', err);
+      aviso('Não foi possível ler este PDF. Verifique se o arquivo não está protegido por senha.', 'erro');
+    } finally {
+      setImportandoPdf(false);
+    }
+  };
 
   const abrirPerfilCliente = (cli: ClientePerfil) => {
     setClienteAtivo(cli);
@@ -650,7 +697,10 @@ export default function Clientes({
     const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
     const primeiroNome = clienteAtivo.nome.split(' ')[0];
     const valorNum = parseFloat(valorOrcamentoInput) || clienteAtivo.orcamentoPendente.valor || 0;
-    const desc = clienteAtivo.orcamentoPendente.descricao || clienteAtivo.descricaoProcedimento || 'sua tattoo';
+    const desc =
+      clienteAtivo.orcamentoPendente.descricao ||
+      clienteAtivo.descricaoProcedimento ||
+      'sua tattoo';
 
     let texto = '';
     if (valorNum > 0) {
@@ -687,7 +737,7 @@ export default function Clientes({
       sexo: novoCli.sexo,
       tipoSanguineo: novoCli.tipoSanguineo,
       comoConheceu: novoCli.comoConheceu,
-      instagram: novoCli.instagram,
+      instagram: novoCli.instagram && novoCli.instagram !== '@cliente' ? novoCli.instagram : '-',
       telefone: novoCli.telefone,
       email: novoCli.email,
       cep: novoCli.cep,
@@ -706,6 +756,7 @@ export default function Clientes({
       sessoes: []
     };
 
+    setDadosPdfImportado(null);
     setClientes((prev) => [clienteCriado, ...prev]);
     setClienteAtivo(clienteCriado);
     setAbaPerfil('anamnese');
@@ -739,7 +790,10 @@ export default function Clientes({
       sexo: dadosFicha.sexo,
       tipoSanguineo: dadosFicha.tipoSanguineo,
       comoConheceu: dadosFicha.comoConheceu,
-      instagram: dadosFicha.instagram || clienteAtivo.instagram,
+      instagram:
+        dadosFicha.instagram && dadosFicha.instagram !== '@cliente'
+          ? dadosFicha.instagram
+          : clienteAtivo.instagram,
       telefone: dadosFicha.telefone || clienteAtivo.telefone,
       email: dadosFicha.email,
       cep: dadosFicha.cep,
@@ -756,6 +810,7 @@ export default function Clientes({
       assinaturaImg: dadosFicha.assinaturaImg
     };
 
+    setDadosPdfImportado(null);
     setClientes((prev) => prev.map((c) => (c.id === clienteAtualizado.id ? clienteAtualizado : c)));
     setClienteAtivo(clienteAtualizado);
     setAbaPerfil('anamnese');
@@ -831,11 +886,20 @@ export default function Clientes({
 
   return (
     <div className="space-y-6 pb-8 animate-in fade-in max-w-4xl mx-auto">
+      {/* INPUT OCULTO COMPARTILHADO PARA IMPORTAR FICHA EM PDF */}
+      <input
+        ref={inputPdfRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={aoSelecionarPdfFicha}
+        className="hidden"
+      />
+
       {/* MODO 1: LISTA DE CLIENTES E LEADS */}
       {modo === 'lista' && (
         <div className="space-y-6">
           <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
-            <div className="flex justify-between items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
               <div>
                 <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2.5">
                   <Icone tipo="clientes" className="w-6 h-6 text-blue-600" />
@@ -845,12 +909,27 @@ export default function Clientes({
                   Toque em um cliente para abrir a ficha completa
                 </p>
               </div>
-              <button
-                onClick={() => setModo('nova_ficha')}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 shadow-sm transition-colors shrink-0"
-              >
-                + Nova Ficha
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={importandoPdf}
+                  onClick={() => abrirSeletorImportarPdf('novo')}
+                  className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-lg font-semibold text-sm hover:bg-indigo-100 shadow-2xs transition-colors disabled:opacity-50"
+                  title="Ler PDF de anamnese e criar cadastro automaticamente"
+                >
+                  <Icone tipo="importar" className="w-4 h-4" />
+                  <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setDadosPdfImportado(null);
+                    setModo('nova_ficha');
+                  }}
+                  className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-blue-700 shadow-sm transition-colors"
+                >
+                  + Nova Ficha
+                </button>
+              </div>
             </div>
 
             <div className="relative">
@@ -873,7 +952,9 @@ export default function Clientes({
               <p className="text-sm text-blue-600">Envie o link para o cliente preencher de casa.</p>
             </div>
             <button
-              onClick={() => aviso('Link da ficha online copiado para a área de transferência!', 'sucesso')}
+              onClick={() =>
+                aviso('Link da ficha online copiado para a área de transferência!', 'sucesso')
+              }
               className="inline-flex items-center gap-1.5 bg-white border border-blue-200 text-blue-700 px-4 py-2 rounded-lg shadow-sm hover:bg-blue-50 font-medium text-sm transition-colors shrink-0"
             >
               <Icone tipo="link" className="w-4 h-4" />
@@ -884,7 +965,9 @@ export default function Clientes({
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center gap-3 shadow-sm">
             <div>
               <p className="font-semibold text-emerald-900">Orçamento Online</p>
-              <p className="text-sm text-emerald-700">Envie o link para o cliente solicitar um orçamento.</p>
+              <p className="text-sm text-emerald-700">
+                Envie o link para o cliente solicitar um orçamento.
+              </p>
             </div>
             <button
               onClick={() => {
@@ -927,19 +1010,39 @@ export default function Clientes({
       {/* MODO 2: NOVA FICHA DE ANAMNESE COMPLETA */}
       {modo === 'nova_ficha' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-          <div className="flex items-center gap-4 border-b pb-4 mb-6">
+          <div className="flex items-center justify-between gap-3 border-b pb-4 mb-6 flex-wrap">
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => {
+                  setDadosPdfImportado(null);
+                  if (onVoltarOrigem) onVoltarOrigem();
+                  else setModo('lista');
+                }}
+                className="flex items-center justify-center w-10 h-10 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+                title="Voltar à lista"
+              >
+                <Icone tipo="voltar" className="w-5 h-5" />
+              </button>
+              <h3 className="text-xl font-bold text-gray-800 m-0">Nova Ficha de Anamnese</h3>
+            </div>
+
             <button
-              onClick={() => (onVoltarOrigem ? onVoltarOrigem() : setModo('lista'))}
-              className="flex items-center justify-center w-10 h-10 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
-              title="Voltar à lista"
+              type="button"
+              disabled={importandoPdf}
+              onClick={() => abrirSeletorImportarPdf('novo')}
+              className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-lg font-semibold text-xs hover:bg-indigo-100 transition-colors disabled:opacity-50"
             >
-              <Icone tipo="voltar" className="w-5 h-5" />
+              <Icone tipo="importar" className="w-4 h-4" />
+              <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
             </button>
-            <h3 className="text-xl font-bold text-gray-800 m-0">Nova Ficha de Anamnese</h3>
           </div>
 
           <FichaAnamneseForm
-            onCancelar={() => setModo('lista')}
+            dadosImportados={dadosPdfImportado}
+            onCancelar={() => {
+              setDadosPdfImportado(null);
+              setModo('lista');
+            }}
             onSalvarConcluir={salvarNovaFichaNoBanco}
           />
         </div>
@@ -948,28 +1051,47 @@ export default function Clientes({
       {/* MODO 2B: PREENCHER FICHA DE CLIENTE EXISTENTE */}
       {modo === 'preencher_existente' && clienteAtivo && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 animate-in fade-in">
-          <div className="flex items-center gap-4 border-b pb-4 mb-6">
-            <button
-              onClick={() => setModo('perfil')}
-              className="flex items-center justify-center w-10 h-10 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
-              title="Voltar ao perfil"
-            >
-              <Icone tipo="voltar" className="w-5 h-5" />
-            </button>
-            <div>
-              <h3 className="text-xl font-bold text-gray-800 m-0 capitalize">
-                Preencher Ficha: {clienteAtivo.nome}
-              </h3>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Os dados serão salvos diretamente no cadastro deste cliente.
-              </p>
+          <div className="flex items-center justify-between gap-3 border-b pb-4 mb-6 flex-wrap">
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => {
+                  setDadosPdfImportado(null);
+                  setModo('perfil');
+                }}
+                className="flex items-center justify-center w-10 h-10 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+                title="Voltar ao perfil"
+              >
+                <Icone tipo="voltar" className="w-5 h-5" />
+              </button>
+              <div>
+                <h3 className="text-xl font-bold text-gray-800 m-0 capitalize">
+                  Preencher Ficha: {clienteAtivo.nome}
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Os dados serão salvos diretamente no cadastro deste cliente.
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              disabled={importandoPdf}
+              onClick={() => abrirSeletorImportarPdf('existente')}
+              className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-lg font-semibold text-xs hover:bg-indigo-100 transition-colors disabled:opacity-50"
+            >
+              <Icone tipo="importar" className="w-4 h-4" />
+              <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+            </button>
           </div>
 
           <FichaAnamneseForm
             nomeInicial={clienteAtivo.nome}
             telefoneInicial={clienteAtivo.telefone}
-            onCancelar={() => setModo('perfil')}
+            dadosImportados={dadosPdfImportado}
+            onCancelar={() => {
+              setDadosPdfImportado(null);
+              setModo('perfil');
+            }}
             onSalvarConcluir={atualizarFichaClienteExistente}
           />
         </div>
@@ -1059,7 +1181,6 @@ export default function Clientes({
             )}
           </div>
 
-          {/* CARD DE BRIEFING / PEDIDO DE ORÇAMENTO EM DESTAQUE */}
           {clienteAtivo.orcamentoPendente && (
             <div className="bg-amber-50/70 border-2 border-amber-300 rounded-2xl p-5 shadow-sm space-y-4 animate-in fade-in">
               <div className="flex justify-between items-start gap-3 flex-wrap">
@@ -1102,7 +1223,6 @@ export default function Clientes({
                 )}
               </div>
 
-              {/* PRECIFICAÇÃO RÁPIDA + CHAVE DE SINAL ON/OFF */}
               <div className="bg-white rounded-xl border border-amber-200 p-4 space-y-3.5">
                 <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
                   <div className="flex-1">
@@ -1129,7 +1249,6 @@ export default function Clientes({
                   </button>
                 </div>
 
-                {/* CHAVE SELETORA DE SINAL (ON/OFF) */}
                 <div className="flex items-center justify-between gap-3 pt-2 border-t border-gray-100">
                   <div>
                     <p className="text-xs font-bold text-gray-800">
@@ -1274,16 +1393,29 @@ export default function Clientes({
                   <Icone tipo="ficha" className="w-5 h-5 text-blue-600" />
                   <span>Ficha de Anamnese</span>
                 </h3>
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${
-                    fichaAtivaPendente
-                      ? 'bg-red-100 text-red-700 border border-red-200'
-                      : 'bg-green-100 text-green-800'
-                  }`}
-                >
-                  {fichaAtivaPendente && <Icone tipo="alerta" className="w-3.5 h-3.5" />}
-                  {fichaAtivaPendente ? 'Pendente de preenchimento' : clienteAtivo.assinaturaTipo}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={importandoPdf}
+                    onClick={() => abrirSeletorImportarPdf('existente')}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+                    title="Importar ficha em PDF para este cliente"
+                  >
+                    <Icone tipo="importar" className="w-3.5 h-3.5" />
+                    <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+                  </button>
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${
+                      fichaAtivaPendente
+                        ? 'bg-red-100 text-red-700 border border-red-200'
+                        : 'bg-green-100 text-green-800'
+                    }`}
+                  >
+                    {fichaAtivaPendente && <Icone tipo="alerta" className="w-3.5 h-3.5" />}
+                    {fichaAtivaPendente ? 'Pendente de preenchimento' : clienteAtivo.assinaturaTipo}
+                  </span>
+                </div>
               </div>
 
               {fichaAtivaPendente && (
@@ -1296,16 +1428,32 @@ export default function Clientes({
                       Ficha de Anamnese ainda não preenchida!
                     </p>
                     <p className="text-xs text-red-700 mt-1">
-                      É obrigatório preencher e assinar a ficha antes de iniciar o procedimento.
+                      Preencha agora ou importe o PDF da ficha já assinada pelo cliente.
                     </p>
                   </div>
-                  <button
-                    onClick={() => setModo('preencher_existente')}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-red-600 text-white font-bold text-sm rounded-xl hover:bg-red-700 shadow-md transition-transform active:scale-95"
-                  >
-                    <Icone tipo="editar" className="w-4 h-4" />
-                    <span>Preencher Ficha Agora</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDadosPdfImportado(null);
+                        setModo('preencher_existente');
+                      }}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-red-600 text-white font-bold text-sm rounded-xl hover:bg-red-700 shadow-md transition-transform active:scale-95"
+                    >
+                      <Icone tipo="editar" className="w-4 h-4" />
+                      <span>Preencher Ficha Agora</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={importandoPdf}
+                      onClick={() => abrirSeletorImportarPdf('existente')}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-white text-indigo-700 border-2 border-indigo-200 font-bold text-sm rounded-xl hover:bg-indigo-50 shadow-xs transition-colors disabled:opacity-50"
+                    >
+                      <Icone tipo="importar" className="w-4 h-4" />
+                      <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1332,7 +1480,9 @@ export default function Clientes({
                 </div>
                 <div>
                   <span className="text-gray-400 block">RG</span>
-                  <strong className="text-gray-800 text-sm">{clienteAtivo.rg || 'Não informado'}</strong>
+                  <strong className="text-gray-800 text-sm">
+                    {clienteAtivo.rg || 'Não informado'}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-gray-400 block">Nascimento</span>
@@ -1348,7 +1498,9 @@ export default function Clientes({
                 </div>
                 <div>
                   <span className="text-gray-400 block">Como conheceu</span>
-                  <strong className="text-gray-800 text-sm">{clienteAtivo.comoConheceu || '-'}</strong>
+                  <strong className="text-gray-800 text-sm">
+                    {clienteAtivo.comoConheceu || '-'}
+                  </strong>
                 </div>
                 <div className="col-span-2 sm:col-span-3 pt-1 border-t border-gray-200/60">
                   <span className="text-gray-400 block">Endereço Completo</span>
@@ -1407,7 +1559,7 @@ export default function Clientes({
               {clienteAtivo.assinaturaImg && (
                 <div className="pt-3 border-t border-gray-100">
                   <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                    Assinatura Coletada na Tela
+                    Assinatura Registrada
                   </p>
                   <div className="border border-gray-200 rounded-xl p-3 bg-gray-50 inline-block">
                     <img
@@ -1528,7 +1680,6 @@ export default function Clientes({
         </div>
       )}
 
-      {/* MODAL PARA AMPLIAR FOTO DE REFERÊNCIA */}
       {fotoRefAmpliada && (
         <div
           onClick={() => setFotoRefAmpliada(null)}
