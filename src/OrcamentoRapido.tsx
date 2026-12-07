@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useNotificacao } from './Notificacao';
 
 interface OrcamentoProps {
-  onSalvarLead?: (dados: any) => void;
+  onSalvarLead?: (dados: any) => void | Promise<void>;
   onVoltar?: () => void;
 }
 
@@ -24,6 +24,26 @@ const comprimirImagemRef = (file: File, aoCarregar: (base64: string) => void) =>
   reader.readAsDataURL(file);
 };
 
+const limparCampoDecimal = (val: string) => {
+  let limpo = val.replace(/[^0-9.,]/g, '');
+  if (/^0[0-9]/.test(limpo)) {
+    limpo = limpo.replace(/^0+/, '') || '0';
+  }
+  const matchSep = limpo.match(/[.,]/);
+  if (!matchSep || matchSep.index === undefined) return limpo;
+  const idx = matchSep.index;
+  const antes = limpo.slice(0, idx);
+  const sep = limpo[idx];
+  const depois = limpo.slice(idx + 1).replace(/[.,]/g, '').slice(0, 2);
+  return `${antes}${sep}${depois}`;
+};
+
+const parseDecimal = (val: string) => {
+  if (!val) return 0;
+  const num = parseFloat(val.replace(',', '.'));
+  return isNaN(num) ? 0 : num;
+};
+
 export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoProps) {
   const { aviso } = useNotificacao();
 
@@ -31,17 +51,23 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
   const [nome, setNome] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [instagram, setInstagram] = useState('');
+  const [semInstagram, setSemInstagram] = useState(false);
   const [descricao, setDescricao] = useState('');
   const [fotoRef, setFotoRef] = useState<string | null>(null);
 
-  // Finanças
-  const [tipoCobranca, setTipoCobranca] = useState<'hora' | 'fixo'>('hora');
-  const [horasEst, setHorasEst] = useState(2);
-  const [valorHora, setValorHora] = useState(200);
-  const [valorFixo, setValorFixo] = useState(400);
+  // Precificação (strings para digitação livre sem travar no zero)
+  const [tipoCobranca, setTipoCobranca] = useState<'hora' | 'fixo'>('fixo');
+  const [horasEstInput, setHorasEstInput] = useState('2');
+  const [valorHoraInput, setValorHoraInput] = useState('200');
+  const [valorFixoInput, setValorFixoInput] = useState('250');
   const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox'>('Baiersart');
+  const [salvando, setSalvando] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const horasEst = parseDecimal(horasEstInput);
+  const valorHora = parseDecimal(valorHoraInput);
+  const valorFixo = parseDecimal(valorFixoInput);
 
   const valorTotal = tipoCobranca === 'hora' ? horasEst * valorHora : valorFixo;
   const valorSinal = valorTotal * 0.3;
@@ -51,22 +77,32 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
     if (file) comprimirImagemRef(file, setFotoRef);
   };
 
-  const salvarComoLead = (aprovadoComSinal: boolean) => {
+  const salvarComoLead = async (aprovadoComSinal: boolean) => {
     if (!nome.trim() || !whatsapp.trim()) {
       aviso('Por favor, preencha o Nome e o WhatsApp para poder salvar.', 'aviso');
       return;
     }
+
+    const instaLimpo = instagram.trim().replace(/^@+/, '');
+    const instagramFinal = semInstagram || !instaLimpo ? '-' : `@${instaLimpo}`;
+
     if (onSalvarLead) {
-      onSalvarLead({
-        nome: nome.trim(),
-        whatsapp: whatsapp.trim(),
-        instagram: instagram.trim(),
-        valor: valorTotal,
-        estudio,
-        descricao: descricao.trim() || 'Orçamento S/ Descrição',
-        aprovadoComSinal
-      });
-      aviso(`Lead ${nome.trim()} salvo com sucesso na aba Clientes!`, 'sucesso');
+      setSalvando(true);
+      try {
+        await onSalvarLead({
+          nome: nome.trim(),
+          whatsapp: whatsapp.trim(),
+          instagram: instagramFinal,
+          semInstagram,
+          valor: valorTotal,
+          estudio,
+          descricao: descricao.trim() || 'Flash / Tattoo',
+          fotoRef,
+          aprovadoComSinal
+        });
+      } finally {
+        setSalvando(false);
+      }
     }
   };
 
@@ -109,6 +145,7 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
               onChange={(e) => setNome(e.target.value)}
               className="w-full p-3 bg-white border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-sm"
             />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <input
                 type="tel"
@@ -117,14 +154,52 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
                 onChange={(e) => setWhatsapp(e.target.value)}
                 className="w-full p-3 bg-white border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-sm"
               />
-              <input
-                type="text"
-                placeholder="@instagram"
-                value={instagram}
-                onChange={(e) => setInstagram(e.target.value)}
-                className="w-full p-3 bg-white border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-              />
+
+              {/* CAMPO INSTAGRAM COM @ FIXO + FLAG "NÃO TEM" */}
+              <div className="flex items-center gap-2">
+                <div
+                  className={`flex-1 flex items-center border rounded-lg overflow-hidden transition-all ${
+                    semInstagram
+                      ? 'bg-gray-100 border-gray-200 opacity-60'
+                      : 'bg-white border-gray-300 focus-within:ring-2 focus-within:ring-blue-500'
+                  }`}
+                >
+                  <span className="pl-3 pr-2 py-3 text-gray-500 font-bold text-sm select-none bg-gray-100 border-r border-gray-200">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    disabled={semInstagram}
+                    placeholder={semInstagram ? 'Sem Instagram' : 'instagram'}
+                    value={semInstagram ? '' : instagram}
+                    onChange={(e) => setInstagram(e.target.value.replace(/^@+/, ''))}
+                    className="w-full p-3 bg-transparent outline-none text-sm disabled:cursor-not-allowed"
+                  />
+                </div>
+
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-3 rounded-lg border text-xs font-bold cursor-pointer select-none shrink-0 transition-colors ${
+                    semInstagram
+                      ? 'bg-gray-800 text-white border-gray-800'
+                      : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                  }`}
+                  title="Marcar caso o cliente não tenha Instagram"
+                >
+                  <input
+                    type="checkbox"
+                    checked={semInstagram}
+                    onChange={(e) => {
+                      const marcado = e.target.checked;
+                      setSemInstagram(marcado);
+                      if (marcado) setInstagram('');
+                    }}
+                    className="w-3.5 h-3.5 accent-blue-600 rounded"
+                  />
+                  <span>Não tem</span>
+                </label>
+              </div>
             </div>
+
             <textarea
               placeholder="O que o cliente quer tatuar? (Região, estilo, tamanho...)"
               value={descricao}
@@ -171,6 +246,17 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
           <div className="flex gap-2 bg-gray-200 p-1 rounded-lg mb-4">
             <button
               type="button"
+              onClick={() => setTipoCobranca('fixo')}
+              className={`flex-1 py-2 rounded-md font-bold text-sm transition-all ${
+                tipoCobranca === 'fixo'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              Preço Fixo (Flash)
+            </button>
+            <button
+              type="button"
               onClick={() => setTipoCobranca('hora')}
               className={`flex-1 py-2 rounded-md font-bold text-sm transition-all ${
                 tipoCobranca === 'hora'
@@ -179,17 +265,6 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
               }`}
             >
               Por Hora
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoCobranca('fixo')}
-              className={`flex-1 py-2 rounded-md font-bold text-sm transition-all ${
-                tipoCobranca === 'fixo'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              Preço Fixo
             </button>
           </div>
 
@@ -200,10 +275,12 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
                   Horas Estimadas
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  value={horasEst}
-                  onChange={(e) => setHorasEst(Number(e.target.value))}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Ex: 2"
+                  value={horasEstInput}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setHorasEstInput(limparCampoDecimal(e.target.value))}
                   className="w-full p-3 bg-white font-bold border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -212,26 +289,42 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
                   Valor da Hora (R$)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  value={valorHora}
-                  onChange={(e) => setValorHora(Number(e.target.value))}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={valorHoraInput}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setValorHoraInput(limparCampoDecimal(e.target.value))}
                   className="w-full p-3 bg-white font-bold border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
           ) : (
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
-                Valor Fechado (R$)
-              </label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-gray-600">
+                  Valor Fechado (R$)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setValorFixoInput('250')}
+                  className="text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-0.5 rounded-full transition-colors"
+                >
+                  Padrão Flash 50min: R$ 250
+                </button>
+              </div>
               <input
-                type="number"
-                min={0}
-                value={valorFixo}
-                onChange={(e) => setValorFixo(Number(e.target.value))}
+                type="text"
+                inputMode="decimal"
+                placeholder="250,00"
+                value={valorFixoInput}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setValorFixoInput(limparCampoDecimal(e.target.value))}
                 className="w-full p-3 bg-white text-xl font-bold border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <p className="text-[11px] text-gray-500">
+                Valor base configurado em <strong>R$ 250,00</strong> (Flash de até 50 min). Digite livremente para alterar.
+              </p>
             </div>
           )}
         </div>
@@ -284,15 +377,17 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
             <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
+                disabled={salvando}
                 onClick={() => salvarComoLead(true)}
-                className="py-4 bg-green-600 text-white font-bold rounded-xl shadow-md hover:bg-green-700 transition-all text-sm"
+                className="py-4 bg-green-600 text-white font-bold rounded-xl shadow-md hover:bg-green-700 transition-all text-sm disabled:opacity-50"
               >
-                Aprovar e Agendar
+                {salvando ? 'Salvando...' : 'Aprovar e Agendar'}
               </button>
               <button
                 type="button"
+                disabled={salvando}
                 onClick={() => salvarComoLead(false)}
-                className="py-4 bg-gray-100 text-gray-700 font-bold rounded-xl border border-gray-200 hover:bg-gray-200 transition-colors text-sm"
+                className="py-4 bg-gray-100 text-gray-700 font-bold rounded-xl border border-gray-200 hover:bg-gray-200 transition-colors text-sm disabled:opacity-50"
               >
                 Cliente vai pensar (Salvar)
               </button>
