@@ -9,6 +9,7 @@ import NovaSessao from './NovaSessao';
 import Estoque from './Estoque';
 import Financas from './Financas';
 import OrcamentoRapido from './OrcamentoRapido';
+import ModalNovidades, { VERSAO_ATUAL_SISTEMA } from './ModalNovidades';
 import type { ClientePerfil, Produto, SessaoHistorico } from './types';
 
 type Aba = 'dashboard' | 'clientes' | 'sessao' | 'estoque' | 'financas' | 'orcamento';
@@ -24,6 +25,13 @@ type RascunhoAgendamento = {
   titulo: string;
   estudio: 'Baiersart' | 'Red Fox';
 };
+
+type RegistroLeituraVersao = {
+  primeiroAcesso: number;
+  confirmado: boolean;
+};
+
+const JANELA_AVISO_TRES_DIAS_MS = 3 * 24 * 60 * 60 * 1000;
 
 const FOTO_PRODUTO_PADRAO =
   'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
@@ -85,6 +93,14 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
       return (
         <svg {...props}>
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+      );
+    case 'info':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
         </svg>
       );
     case 'mais':
@@ -174,6 +190,11 @@ export default function App() {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [clientes, setClientes] = useState<ClientePerfil[]>([]);
 
+  // Estados do Modal de Novidades / Informativos
+  const [modalNovidadesAberto, setModalNovidadesAberto] = useState(false);
+  const [versaoJaConfirmada, setVersaoJaConfirmada] = useState(false);
+  const [temNovidadePendente, setTemNovidadePendente] = useState(false);
+
   const isAdmin = userRole === 'admin';
   const userId = sessaoAuth?.user?.id;
 
@@ -186,12 +207,82 @@ export default function App() {
 
     const {
       data: { subscription }
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        sessionStorage.clear();
+      }
       setSessaoAuth(session);
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Verifica se deve exibir o pop-up de Novidades (janela de 3 dias + confirmação)
+  useEffect(() => {
+    if (!userId) return;
+
+    const chaveStorage = `baiersart_novidades_${userId}_${VERSAO_ATUAL_SISTEMA}`;
+    const chaveSessaoAdiado = `baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`;
+
+    let registro: RegistroLeituraVersao = {
+      primeiroAcesso: Date.now(),
+      confirmado: false
+    };
+
+    try {
+      const salvo = localStorage.getItem(chaveStorage);
+      if (salvo) {
+        registro = JSON.parse(salvo);
+      } else {
+        localStorage.setItem(chaveStorage, JSON.stringify(registro));
+      }
+    } catch {
+      // Caso o navegador bloqueie storage, segue com o padrão em memória
+    }
+
+    const dentroDosTresDias =
+      Date.now() - registro.primeiroAcesso <= JANELA_AVISO_TRES_DIAS_MS;
+    const pendente = dentroDosTresDias && !registro.confirmado;
+    const adiadoNestaSessao = sessionStorage.getItem(chaveSessaoAdiado) === '1';
+
+    setVersaoJaConfirmada(registro.confirmado);
+    setTemNovidadePendente(pendente);
+
+    if (pendente && !adiadoNestaSessao) {
+      setModalNovidadesAberto(true);
+    }
+  }, [userId]);
+
+  const confirmarLeituraNovidades = () => {
+    if (userId) {
+      const chaveStorage = `baiersart_novidades_${userId}_${VERSAO_ATUAL_SISTEMA}`;
+      let primeiroAcesso = Date.now();
+      try {
+        const salvo = localStorage.getItem(chaveStorage);
+        if (salvo) {
+          primeiroAcesso = JSON.parse(salvo).primeiroAcesso || primeiroAcesso;
+        }
+        localStorage.setItem(
+          chaveStorage,
+          JSON.stringify({ primeiroAcesso, confirmado: true })
+        );
+      } catch {
+        // Ignora erro de escrita no storage
+      }
+    }
+    setVersaoJaConfirmada(true);
+    setTemNovidadePendente(false);
+    setModalNovidadesAberto(false);
+    aviso(`Atualizações da versão ${VERSAO_ATUAL_SISTEMA} confirmadas!`, 'sucesso');
+  };
+
+  const adiarLeituraNovidades = () => {
+    if (userId) {
+      const chaveSessaoAdiado = `baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`;
+      sessionStorage.setItem(chaveSessaoAdiado, '1');
+    }
+    setModalNovidadesAberto(false);
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -513,6 +604,21 @@ export default function App() {
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
+              onClick={() => setModalNovidadesAberto(true)}
+              className="relative flex items-center justify-center w-9 h-9 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900 transition-colors"
+              title="Novidades e informativos do sistema"
+            >
+              <Icone tipo="info" className="w-4 h-4" />
+              {temNovidadePendente && (
+                <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600" />
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => navegarPara('orcamento', false)}
               className="flex items-center gap-1.5 text-sm font-semibold text-blue-600 bg-blue-50 px-4 py-2 rounded-full border border-blue-200 hover:bg-blue-100 transition-colors"
             >
@@ -608,6 +714,13 @@ export default function App() {
           </>
         )}
       </main>
+
+      <ModalNovidades
+        aberto={modalNovidadesAberto}
+        jaConfirmado={versaoJaConfirmada}
+        onConfirmarLeitura={confirmarLeituraNovidades}
+        onLembrarDepois={adiarLeituraNovidades}
+      />
 
       <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-200 z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
         <div className="max-w-5xl mx-auto w-full px-2 py-2 flex justify-around items-center">
