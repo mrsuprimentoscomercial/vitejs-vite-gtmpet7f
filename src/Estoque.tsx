@@ -139,7 +139,7 @@ const comprimirFotoProduto = (
   reader.readAsDataURL(file);
 };
 
-// Indicador visual estilo bateria de celular para o nível do frasco aberto de tinta
+// Indicador visual em formato de frasco/tubo de tinta com nível em mL
 const BateriaTinta = ({
   mlRestante,
   volumeTotal
@@ -147,6 +147,7 @@ const BateriaTinta = ({
   mlRestante: number;
   volumeTotal: number;
 }) => {
+  const clipId = `tubo-tinta-${React.useId().replace(/:/g, '')}`;
   const volSeguro = volumeTotal > 0 ? volumeTotal : 30;
   const mlSeguro = Math.max(0, Math.min(mlRestante, volSeguro));
   const pct = (mlSeguro / volSeguro) * 100;
@@ -154,45 +155,94 @@ const BateriaTinta = ({
   const nivelBaixo = mlSeguro <= 5;
   const nivelMedio = !nivelBaixo && pct <= 50;
 
-  const corBarra = nivelBaixo
-    ? 'bg-red-500'
-    : nivelMedio
-    ? 'bg-amber-400'
-    : 'bg-emerald-500';
-  const corBorda = nivelBaixo
-    ? 'border-red-400'
-    : nivelMedio
-    ? 'border-amber-400'
-    : 'border-emerald-500';
-  const corPino = nivelBaixo
-    ? 'bg-red-400'
-    : nivelMedio
-    ? 'bg-amber-400'
-    : 'bg-emerald-500';
+  const corLiquido = nivelBaixo ? '#ef4444' : nivelMedio ? '#f59e0b' : '#10b981';
+  const corBrilhoLiquido = nivelBaixo ? '#fca5a5' : nivelMedio ? '#fde68a' : '#6ee7b7';
+  const corContorno = nivelBaixo ? '#dc2626' : nivelMedio ? '#d97706' : '#059669';
   const corTexto = nivelBaixo
     ? 'text-red-600'
     : nivelMedio
     ? 'text-amber-700'
     : 'text-emerald-700';
 
+  const alturaLiquido = mlSeguro > 0 ? Math.max(3, (pct / 100) * 23) : 0;
+  const yLiquido = 35 - alturaLiquido;
+
+  const corpoPath =
+    'M10.5 11.2 C7.2 11.8 5.5 13.6 5.5 16 L5.5 32.4 C5.5 34.2 7 35.4 8.8 35.4 L19.2 35.4 C21 35.4 22.5 34.2 22.5 32.4 L22.5 16 C22.5 13.6 20.8 11.8 17.5 11.2 Z';
+
   return (
     <div
-      className="inline-flex items-center gap-1.5 shrink-0 pt-0.5 select-none"
+      className="inline-flex items-center gap-1.5 shrink-0 select-none"
       title={`Frasco em uso: ${formatarMl(mlSeguro)} mL de ${formatarMl(volSeguro)} mL`}
     >
-      <div className="flex items-center">
-        <div
-          className={`w-10 h-5 rounded-[5px] border-2 ${corBorda} p-[2px] bg-white overflow-hidden`}
-        >
-          <div
-            className={`h-full rounded-[2px] transition-all duration-300 ${corBarra} ${
-              nivelBaixo && mlSeguro > 0 ? 'animate-pulse' : ''
-            }`}
-            style={{ width: `${mlSeguro > 0 ? Math.max(10, pct) : 0}%` }}
-          />
-        </div>
-        <div className={`w-[3px] h-2.5 rounded-r-xs ${corPino}`} />
-      </div>
+      <svg
+        viewBox="0 0 28 38"
+        className={`w-6 h-8 shrink-0 ${nivelBaixo && mlSeguro > 0 ? 'animate-pulse' : ''}`}
+        aria-label={`Nível da tinta: ${formatarMl(mlSeguro)} mL`}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <path d={corpoPath} />
+          </clipPath>
+        </defs>
+
+        {/* Bico aplicador + tampa preta do tubo */}
+        <path d="M12.6 2.2 C12.6 1.4 15.4 1.4 15.4 2.2 L16.4 7.6 L11.6 7.6 Z" fill="#1f2937" />
+        <rect x="9.6" y="7.2" width="8.8" height="3.6" rx="1.2" fill="#374151" />
+
+        {/* Fundo do frasco + nível do líquido */}
+        <path d={corpoPath} fill="#f9fafb" />
+        <g clipPath={`url(#${clipId})`}>
+          {alturaLiquido > 0 && (
+            <>
+              <rect
+                x="4.5"
+                y={yLiquido}
+                width="19"
+                height={alturaLiquido + 2}
+                fill={corLiquido}
+              />
+              <rect
+                x="4.5"
+                y={yLiquido}
+                width="19"
+                height="2"
+                fill={corBrilhoLiquido}
+                fillOpacity="0.65"
+              />
+            </>
+          )}
+        </g>
+
+        {/* Reflexo do plástico e marcações de mL */}
+        <line
+          x1="8.3"
+          y1="15.8"
+          x2="8.3"
+          y2="32"
+          stroke="#ffffff"
+          strokeOpacity="0.55"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M18.2 18.2 H21.2 M19.2 23.6 H21.2 M18.2 29 H21.2"
+          stroke="#1f2937"
+          strokeOpacity="0.3"
+          strokeWidth="1.1"
+          strokeLinecap="round"
+        />
+
+        {/* Contorno do tubo */}
+        <path
+          d={corpoPath}
+          fill="none"
+          stroke={corContorno}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+
       <span className={`text-xs font-extrabold tabular-nums leading-none ${corTexto}`}>
         {formatarMl(mlSeguro)}ml
       </span>

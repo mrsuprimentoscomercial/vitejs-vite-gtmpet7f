@@ -53,11 +53,11 @@ export const HISTORICO_VERSOES: VersaoSistema[] = [
       },
       {
         id: 'v130-5',
-        titulo: 'Estoque e Bancada > Tintas por mL, Batoques (P/M/G/GG) e Bateria',
+        titulo: 'Estoque e Bancada > Tintas por mL, Batoques (P/M/G/GG) e tubo',
         resumo:
-          'As tintas agora são descontadas por mL de acordo com o batoque usado na sessão, com marcador estilo bateria ao lado do nome no catálogo.',
+          'As tintas agora são descontadas por mL de acordo com o batoque usado na sessão, com marcador estilo tubo de tinta ao lado do nome no catálogo.',
         detalhes:
-          'Na bancada, escolha P (0,5 mL), M (1 mL), G (2 mL) ou GG (4 mL) com custo calculado proporcionalmente por mL. A bateria muda de verde para amarelo e vermelho (até 5 mL) e vira o próximo frasco automaticamente ao zerar.'
+          'Na bancada, escolha P (0,5 mL), M (1 mL), G (2 mL) ou GG (4 mL) com custo calculado proporcionalmente por mL. O tubo de tinta muda de verde para amarelo e vermelho (até 5 mL) e vira o próximo frasco automaticamente ao zerar.'
       }
     ]
   },
