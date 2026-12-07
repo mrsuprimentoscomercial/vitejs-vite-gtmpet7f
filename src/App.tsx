@@ -18,6 +18,13 @@ type ClienteFoco = {
   descricao?: string;
 };
 
+type RascunhoAgendamento = {
+  cliente: string;
+  telefone: string;
+  titulo: string;
+  estudio: 'Baiersart' | 'Red Fox';
+};
+
 const FOTO_PRODUTO_PADRAO =
   'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
 
@@ -153,9 +160,9 @@ const mapCliente = (c: any): ClientePerfil => ({
 
 export default function App() {
   const { aviso } = useNotificacao();
-  
-const avisoRef = useRef(aviso);
-avisoRef.current = aviso;
+  const avisoRef = useRef(aviso);
+  avisoRef.current = aviso;
+
   const [origemRetorno, setOrigemRetorno] = useState<'financas' | null>(null);
   const [sessaoAuth, setSessaoAuth] = useState<any>(null);
   const [verificandoAuth, setVerificandoAuth] = useState(true);
@@ -163,6 +170,7 @@ avisoRef.current = aviso;
   const [abaAtiva, setAbaAtiva] = useState<Aba>('dashboard');
   const [carregando, setCarregando] = useState(true);
   const [clienteFoco, setClienteFoco] = useState<ClienteFoco | null>(null);
+  const [rascunhoAgendamento, setRascunhoAgendamento] = useState<RascunhoAgendamento | null>(null);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [clientes, setClientes] = useState<ClientePerfil[]>([]);
 
@@ -215,53 +223,55 @@ avisoRef.current = aviso;
       ativo = false;
     };
   }, [userId]);
-useEffect(() => {
-  if (!userId) return;
 
-  const atualizarClientes = async () => {
-    const { data, error } = await supabase
-      .from('clientes')
-      .select('*, sessoes(*)')
-      .order('id', { ascending: false });
+  useEffect(() => {
+    if (!userId) return;
 
-    if (!error && data) {
-      setClientes(data.map(mapCliente));
-    }
-  };
+    const atualizarClientes = async () => {
+      const { data, error } = await supabase
+        .from('clientes')
+        .select('*, sessoes(*)')
+        .order('id', { ascending: false });
 
-  const canal = supabase
-    .channel('clientes-tempo-real')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'clientes' },
-      (payload) => {
-        atualizarClientes();
-        if (payload.eventType === 'INSERT') {
-          const nomeNovo = (payload.new as { nome?: string })?.nome;
-          avisoRef.current(
-            nomeNovo
-              ? `Novo cadastro recebido: ${nomeNovo}`
-              : 'Novo orçamento ou cadastro recebido!',
-            'sucesso'
-          );
-        }
+      if (!error && data) {
+        setClientes(data.map(mapCliente));
       }
-    )
-    .subscribe();
+    };
 
-  const aoVoltarAba = () => {
-    if (document.visibilityState === 'visible') {
-      atualizarClientes();
-    }
-  };
+    const canal = supabase
+      .channel('clientes-tempo-real')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'clientes' },
+        (payload) => {
+          atualizarClientes();
+          if (payload.eventType === 'INSERT') {
+            const nomeNovo = (payload.new as { nome?: string })?.nome;
+            avisoRef.current(
+              nomeNovo
+                ? `Novo cadastro recebido: ${nomeNovo}`
+                : 'Novo orçamento ou cadastro recebido!',
+              'sucesso'
+            );
+          }
+        }
+      )
+      .subscribe();
 
-  document.addEventListener('visibilitychange', aoVoltarAba);
+    const aoVoltarAba = () => {
+      if (document.visibilityState === 'visible') {
+        atualizarClientes();
+      }
+    };
 
-  return () => {
-    document.removeEventListener('visibilitychange', aoVoltarAba);
-    supabase.removeChannel(canal);
-  };
-}, [userId]);
+    document.addEventListener('visibilitychange', aoVoltarAba);
+
+    return () => {
+      document.removeEventListener('visibilitychange', aoVoltarAba);
+      supabase.removeChannel(canal);
+    };
+  }, [userId]);
+
   const navegarPara = useCallback((aba: Aba, limparFoco = true) => {
     setOrigemRetorno(null);
     if (limparFoco) setClienteFoco(null);
@@ -346,39 +356,99 @@ useEffect(() => {
       valor: dados.valor,
       estudio: dados.estudio,
       descricao: dados.descricao,
-      data: new Date().toLocaleDateString('pt-BR')
+      data: new Date().toLocaleDateString('pt-BR'),
+      ...(dados.fotoRef ? { fotoRef: dados.fotoRef } : {})
     };
 
     const statusInicial = dados.aprovadoComSinal ? 'Agendado (Sinal Pago)' : 'Orçamento Aberto';
+    const instaFinal =
+      dados.semInstagram || !dados.instagram || dados.instagram === '-'
+        ? '-'
+        : dados.instagram.startsWith('@')
+        ? dados.instagram
+        : `@${dados.instagram}`;
 
-    const { data, error } = await supabase
-      .from('clientes')
-      .insert({
-        nome: dados.nome,
-        cpf: '-',
-        nascimento: '-',
-        tipo_sanguineo: 'Não informado',
-        instagram: dados.instagram || '@lead',
-        telefone: dados.whatsapp || '(41) 99999-0000',
-        email: '-',
-        cidade: 'Curitiba/PR',
-        status: statusInicial,
-        tipo: 'novo',
-        orcamento_pendente: orcamentoObj,
-        alertas_saude: [],
-        respostas_resumo: [],
-        assinatura_tipo: 'Pendente de preenchimento'
-      })
-      .select()
-      .single();
+    const existente = clientes.find(
+      (c) => c.nome.trim().toLowerCase() === String(dados.nome || '').trim().toLowerCase()
+    );
 
-    if (error) {
-      aviso(`Erro ao salvar no banco: ${error.message}`, 'erro');
-      return;
+    if (existente) {
+      const { error } = await supabase
+        .from('clientes')
+        .update({
+          telefone: dados.whatsapp || existente.telefone,
+          instagram: instaFinal !== '-' ? instaFinal : existente.instagram,
+          descricao_procedimento: dados.descricao,
+          status: existente.tipo === 'fidelizado' ? existente.status : statusInicial,
+          orcamento_pendente: orcamentoObj
+        })
+        .eq('id', existente.id);
+
+      if (error) {
+        aviso(`Erro ao atualizar cliente no banco: ${error.message}`, 'erro');
+        return;
+      }
+
+      setClientes((prev) =>
+        prev.map((c) =>
+          c.id === existente.id
+            ? {
+                ...c,
+                telefone: dados.whatsapp || c.telefone,
+                instagram: instaFinal !== '-' ? instaFinal : c.instagram,
+                descricaoProcedimento: dados.descricao,
+                status: c.tipo === 'fidelizado' ? c.status : statusInicial,
+                orcamentoPendente: orcamentoObj
+              }
+            : c
+        )
+      );
+    } else {
+      const { data, error } = await supabase
+        .from('clientes')
+        .insert({
+          nome: dados.nome,
+          cpf: '-',
+          nascimento: '-',
+          tipo_sanguineo: 'Não informado',
+          instagram: instaFinal,
+          telefone: dados.whatsapp || '-',
+          email: '-',
+          cidade: 'Curitiba/PR',
+          descricao_procedimento: dados.descricao,
+          status: statusInicial,
+          tipo: 'novo',
+          orcamento_pendente: orcamentoObj,
+          alertas_saude: [],
+          respostas_resumo: [],
+          assinatura_tipo: 'Pendente de preenchimento'
+        })
+        .select()
+        .single();
+
+      if (error) {
+        aviso(`Erro ao salvar no banco: ${error.message}`, 'erro');
+        return;
+      }
+
+      setClientes((prev) => [mapCliente({ ...data, sessoes: [] }), ...prev]);
     }
 
-    setClientes((prev) => [mapCliente({ ...data, sessoes: [] }), ...prev]);
-    navegarPara('clientes', false);
+    if (dados.aprovadoComSinal) {
+      setRascunhoAgendamento({
+        cliente: dados.nome,
+        telefone: dados.whatsapp,
+        titulo: dados.descricao,
+        estudio: dados.estudio
+      });
+      setOrigemRetorno(null);
+      setClienteFoco(null);
+      setAbaAtiva('dashboard');
+      aviso('Orçamento aprovado! Defina a data e o horário na agenda.', 'sucesso');
+    } else {
+      aviso(`Lead ${dados.nome} salvo com sucesso na aba Clientes!`, 'sucesso');
+      navegarPara('clientes', false);
+    }
   };
 
   const abrirSessaoComAgendamento = (dados?: ClienteFoco) => {
@@ -391,10 +461,15 @@ useEffect(() => {
     setClienteFoco(nome ? { nome } : null);
     setAbaAtiva('clientes');
   };
-  
+
+  const limparRascunhoAgendamento = useCallback(() => {
+    setRascunhoAgendamento(null);
+  }, []);
+
   if (new URLSearchParams(window.location.search).has('orcamento')) {
     return <FormOrcamentoPublico />;
   }
+
   if (verificandoAuth) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center text-gray-400 text-sm antialiased">
@@ -455,7 +530,7 @@ useEffect(() => {
         </div>
       </header>
 
-   <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-24 md:px-6 md:pt-6 md:pb-28">
+      <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-36 md:px-6 md:pt-6 md:pb-40">
         {carregando ? (
           <div className="flex flex-col items-center justify-center py-20 text-gray-400 space-y-3">
             <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
@@ -466,7 +541,10 @@ useEffect(() => {
             {abaAtiva === 'dashboard' && (
               <Dashboard
                 clientes={clientes}
+                setClientes={setClientes}
                 produtos={produtos}
+                rascunhoAgendamento={rascunhoAgendamento}
+                onLimparRascunhoAgendamento={limparRascunhoAgendamento}
                 irParaSessao={abrirSessaoComAgendamento}
                 irParaOrcamento={() => setAbaAtiva('orcamento')}
                 irParaClientes={(nome) => {
