@@ -31,19 +31,80 @@ const CATEGORIAS_PRODUTO = CATEGORIAS.filter((c) => c !== 'Todas');
 const FOTO_PADRAO =
   'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
 
-const mapProdutoBanco = (p: any): Produto => ({
-  id: p.id,
-  nome: p.nome,
-  marca: p.marca,
-  categoria: p.categoria,
-  quantidade: p.quantidade,
-  minimo: p.minimo,
-  medida: p.medida,
-  custoUnitario: Number(p.custo_unitario) || 0,
-  foto: p.foto || FOTO_PADRAO,
-  lote: p.lote || '-',
-  validade: p.validade || '-'
-});
+const formatarMl = (valor: number) => {
+  const arred = Math.round(valor * 10) / 10;
+  return Number.isInteger(arred) ? String(arred) : arred.toFixed(1).replace('.', ',');
+};
+
+const detectarVolumeMlPeloNome = (nome: string): number => {
+  const m = (nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+  if (m) {
+    const val = parseFloat(m[1].replace(',', '.'));
+    if (val > 0) return val;
+  }
+  return 30;
+};
+
+const calcularBaixaTinta = (prod: Produto, mlGasto: number) => {
+  const volume =
+    prod.volumeFrascoMl && prod.volumeFrascoMl > 0
+      ? prod.volumeFrascoMl
+      : detectarVolumeMlPeloNome(prod.nome);
+
+  if (prod.quantidade <= 0) {
+    return { novaQtd: 0, novoMlRestante: 0, volume };
+  }
+
+  const mlAbertoAtual =
+    prod.mlRestante !== undefined && prod.mlRestante > 0
+      ? Math.min(prod.mlRestante, volume)
+      : volume;
+
+  const totalMlAntes = (prod.quantidade - 1) * volume + mlAbertoAtual;
+  const totalMlDepois = Math.max(0, Number((totalMlAntes - mlGasto).toFixed(2)));
+
+  if (totalMlDepois <= 0) {
+    return { novaQtd: 0, novoMlRestante: 0, volume };
+  }
+
+  const novaQtd = Math.ceil(totalMlDepois / volume);
+  const resto = Number((totalMlDepois % volume).toFixed(2));
+  const novoMlRestante = resto === 0 ? volume : resto;
+
+  return { novaQtd, novoMlRestante, volume };
+};
+
+const mapProdutoBanco = (p: any): Produto => {
+  const ehTinta = (p.categoria || '') === 'Tintas';
+  const volumeFrascoMl = ehTinta
+    ? Number(p.volume_frasco_ml) > 0
+      ? Number(p.volume_frasco_ml)
+      : detectarVolumeMlPeloNome(p.nome)
+    : undefined;
+  const mlRestante = ehTinta
+    ? p.ml_restante !== null && p.ml_restante !== undefined
+      ? Number(p.ml_restante)
+      : (p.quantidade ?? 0) > 0
+      ? volumeFrascoMl
+      : 0
+    : undefined;
+
+  return {
+    id: p.id,
+    nome: p.nome,
+    marca: p.marca,
+    categoria: p.categoria,
+    quantidade: p.quantidade,
+    minimo: p.minimo,
+    medida: p.medida,
+    custoUnitario: Number(p.custo_unitario) || 0,
+    foto: p.foto || FOTO_PADRAO,
+    lote: p.lote || '-',
+    validade: p.validade || '-',
+    volumeFrascoMl,
+    mlRestante
+  };
+};
 
 const isVencendo = (validade: string) => {
   if (!validade || validade === '-') return false;
@@ -78,11 +139,72 @@ const comprimirFotoProduto = (
   reader.readAsDataURL(file);
 };
 
+// Indicador visual estilo bateria de celular para o nível do frasco aberto de tinta
+const BateriaTinta = ({
+  mlRestante,
+  volumeTotal
+}: {
+  mlRestante: number;
+  volumeTotal: number;
+}) => {
+  const volSeguro = volumeTotal > 0 ? volumeTotal : 30;
+  const mlSeguro = Math.max(0, Math.min(mlRestante, volSeguro));
+  const pct = (mlSeguro / volSeguro) * 100;
+
+  const nivelBaixo = mlSeguro <= 5;
+  const nivelMedio = !nivelBaixo && pct <= 50;
+
+  const corBarra = nivelBaixo
+    ? 'bg-red-500'
+    : nivelMedio
+    ? 'bg-amber-400'
+    : 'bg-emerald-500';
+  const corBorda = nivelBaixo
+    ? 'border-red-400'
+    : nivelMedio
+    ? 'border-amber-400'
+    : 'border-emerald-500';
+  const corPino = nivelBaixo
+    ? 'bg-red-400'
+    : nivelMedio
+    ? 'bg-amber-400'
+    : 'bg-emerald-500';
+  const corTexto = nivelBaixo
+    ? 'text-red-600'
+    : nivelMedio
+    ? 'text-amber-700'
+    : 'text-emerald-700';
+
+  return (
+    <div
+      className="inline-flex items-center gap-1.5 shrink-0 pt-0.5 select-none"
+      title={`Frasco em uso: ${formatarMl(mlSeguro)} mL de ${formatarMl(volSeguro)} mL`}
+    >
+      <div className="flex items-center">
+        <div
+          className={`w-10 h-5 rounded-[5px] border-2 ${corBorda} p-[2px] bg-white overflow-hidden`}
+        >
+          <div
+            className={`h-full rounded-[2px] transition-all duration-300 ${corBarra} ${
+              nivelBaixo && mlSeguro > 0 ? 'animate-pulse' : ''
+            }`}
+            style={{ width: `${mlSeguro > 0 ? Math.max(10, pct) : 0}%` }}
+          />
+        </div>
+        <div className={`w-[3px] h-2.5 rounded-r-xs ${corPino}`} />
+      </div>
+      <span className={`text-xs font-extrabold tabular-nums leading-none ${corTexto}`}>
+        {formatarMl(mlSeguro)}ml
+      </span>
+    </div>
+  );
+};
+
 export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const [kitsAtivos, setKitsAtivos] = useState<boolean>(
     () => localStorage.getItem('baiersart_usar_kits') !== 'false'
   );
-  
+
   const alternarKitsAtivos = () => {
     setKitsAtivos((prev) => {
       const proximo = !prev;
@@ -108,23 +230,29 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const [kits, setKits] = useState<Kit[]>([]);
   const [salvando, setSalvando] = useState(false);
 
-  // Campos da aba "+ Produto"
+  // Formulário unificado (Criar + Editar Produto)
+  const [produtoEditandoId, setProdutoEditandoId] = useState<number | null>(null);
   const [novoNome, setNovoNome] = useState('');
   const [novaMarca, setNovaMarca] = useState('');
   const [novaCategoria, setNovaCategoria] = useState('Agulhas');
-  const [novaQtd, setNovaQtd] = useState(0);
-  const [novoMinimo, setNovoMinimo] = useState(5);
+  const [novaQtdStr, setNovaQtdStr] = useState('');
+  const [novoMinimoStr, setNovoMinimoStr] = useState('5');
   const [novaMedida, setNovaMedida] = useState('unidades');
-  const [novoCusto, setNovoCusto] = useState(0);
+  const [valorPacoteStr, setValorPacoteStr] = useState('');
+  const [novoCustoStr, setNovoCustoStr] = useState('');
   const [novoLote, setNovoLote] = useState('-');
   const [novaValidade, setNovaValidade] = useState('-');
   const [novaFoto, setNovaFoto] = useState('');
+  const [volumeFrascoStr, setVolumeFrascoStr] = useState('30');
+  const [mlRestanteStr, setMlRestanteStr] = useState('30');
 
   const [isAdminAutenticado, setIsAdminAutenticado] = useState(false);
-  const [modalPinAcao, setModalPinAcao] = useState<{ tipo: 'editar' | 'novo'; produto?: Produto } | null>(null);
+  const [modalPinAcao, setModalPinAcao] = useState<{
+    tipo: 'editar' | 'novo';
+    produto?: Produto;
+  } | null>(null);
   const [pinInput, setPinInput] = useState('');
 
-  const [produtoEditando, setProdutoEditando] = useState<Produto | null>(null);
   const [modalListaCompras, setModalListaCompras] = useState(false);
   const [quantidadesCompra, setQuantidadesCompra] = useState<{ [id: number]: number }>({});
   const [itensAvulsosCompra, setItensAvulsosCompra] = useState<ItemAvulsoCompra[]>([]);
@@ -176,6 +304,96 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       ativo = false;
     };
   }, []);
+
+  const limparFormularioProduto = () => {
+    setProdutoEditandoId(null);
+    setNovoNome('');
+    setNovaMarca('');
+    setNovaCategoria('Agulhas');
+    setNovaQtdStr('');
+    setNovoMinimoStr('5');
+    setNovaMedida('unidades');
+    setValorPacoteStr('');
+    setNovoCustoStr('');
+    setNovoLote('-');
+    setNovaValidade('-');
+    setNovaFoto('');
+    setVolumeFrascoStr('30');
+    setMlRestanteStr('30');
+  };
+
+  const abrirFormularioNovoProduto = () => {
+    limparFormularioProduto();
+    setAbaAtiva('novo');
+  };
+
+  const abrirFormularioEditarProduto = (prod: Produto) => {
+    const vol =
+      prod.volumeFrascoMl && prod.volumeFrascoMl > 0
+        ? prod.volumeFrascoMl
+        : detectarVolumeMlPeloNome(prod.nome);
+    const mlAtual =
+      prod.mlRestante !== undefined ? prod.mlRestante : prod.quantidade > 0 ? vol : 0;
+
+    setProdutoEditandoId(prod.id);
+    setNovoNome(prod.nome);
+    setNovaMarca(prod.marca);
+    setNovaCategoria(prod.categoria);
+    setNovaQtdStr(String(prod.quantidade));
+    setNovoMinimoStr(String(prod.minimo));
+    setNovaMedida(prod.medida);
+    setValorPacoteStr('');
+    setNovoCustoStr(prod.custoUnitario > 0 ? String(prod.custoUnitario) : '');
+    setNovoLote(prod.lote || '-');
+    setNovaValidade(prod.validade || '-');
+    setNovaFoto(prod.foto || '');
+    setVolumeFrascoStr(String(vol));
+    setMlRestanteStr(String(mlAtual));
+    setAbaAtiva('novo');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const recalcularUnitario = (qtdTexto: string, totalTexto: string) => {
+    const qtd = parseFloat(qtdTexto.replace(',', '.'));
+    const total = parseFloat(totalTexto.replace(',', '.'));
+    if (qtd > 0 && total > 0) {
+      setNovoCustoStr((total / qtd).toFixed(2));
+    }
+  };
+
+  const aoAlterarQtdForm = (val: string) => {
+    setNovaQtdStr(val);
+    if (valorPacoteStr) recalcularUnitario(val, valorPacoteStr);
+  };
+
+  const aoAlterarValorPacoteForm = (val: string) => {
+    setValorPacoteStr(val);
+    recalcularUnitario(novaQtdStr, val);
+  };
+
+  const aoAlterarCategoriaForm = (cat: string) => {
+    setNovaCategoria(cat);
+    if (cat === 'Tintas') {
+      if (!novaMedida || novaMedida === 'unidades') setNovaMedida('frascos');
+      const volDetectado = detectarVolumeMlPeloNome(novoNome);
+      setVolumeFrascoStr(String(volDetectado));
+      if (produtoEditandoId === null) setMlRestanteStr(String(volDetectado));
+    }
+  };
+
+  const aoAlterarNomeForm = (nomeVal: string) => {
+    setNovoNome(nomeVal);
+    if (novaCategoria === 'Tintas' && produtoEditandoId === null) {
+      const m = nomeVal.match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+      if (m) {
+        const vol = parseFloat(m[1].replace(',', '.'));
+        if (vol > 0) {
+          setVolumeFrascoStr(String(vol));
+          setMlRestanteStr(String(vol));
+        }
+      }
+    }
+  };
 
   const { produtosCriticos, tintasVencendo } = useMemo(() => {
     const criticos: Produto[] = [];
@@ -330,6 +548,18 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       const qtdRecebida = recebidosPorId.get(prod.id);
       if (!qtdRecebida) return prod;
       const novaQtdProd = prod.quantidade + qtdRecebida;
+
+      if (prod.categoria === 'Tintas' && prod.quantidade === 0) {
+        const vol = prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
+        updatesProdutos.push(
+          supabase
+            .from('produtos')
+            .update({ quantidade: novaQtdProd, ml_restante: vol, volume_frasco_ml: vol })
+            .eq('id', prod.id)
+        );
+        return { ...prod, quantidade: novaQtdProd, mlRestante: vol, volumeFrascoMl: vol };
+      }
+
       updatesProdutos.push(
         supabase.from('produtos').update({ quantidade: novaQtdProd }).eq('id', prod.id)
       );
@@ -412,8 +642,15 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
 
   const solicitarAcessoAdmin = (tipo: 'editar' | 'novo', produto?: Produto) => {
     if (isAdminAutenticado) {
-      if (tipo === 'editar' && produto) setProdutoEditando({ ...produto });
-      if (tipo === 'novo') setAbaAtiva(abaAtiva === 'novo' ? 'catalogo' : 'novo');
+      if (tipo === 'editar' && produto) {
+        abrirFormularioEditarProduto(produto);
+      } else if (tipo === 'novo') {
+        if (abaAtiva === 'novo' && produtoEditandoId === null) {
+          setAbaAtiva('catalogo');
+        } else {
+          abrirFormularioNovoProduto();
+        }
+      }
     } else {
       setPinInput('');
       setModalPinAcao({ tipo, produto });
@@ -424,9 +661,9 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     if (pinInput === '1234') {
       setIsAdminAutenticado(true);
       if (modalPinAcao?.tipo === 'editar' && modalPinAcao.produto) {
-        setProdutoEditando({ ...modalPinAcao.produto });
+        abrirFormularioEditarProduto(modalPinAcao.produto);
       } else if (modalPinAcao?.tipo === 'novo') {
-        setAbaAtiva('novo');
+        abrirFormularioNovoProduto();
       }
       setModalPinAcao(null);
       setPinInput('');
@@ -435,27 +672,77 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     }
   };
 
-  const salvarNovoProduto = async () => {
+  const salvarProdutoFormulario = async () => {
     if (!novoNome.trim()) {
       aviso('Informe o nome do produto.', 'aviso');
       return;
     }
 
+    const qtdNum = Math.max(0, parseInt(novaQtdStr, 10) || 0);
+    const minNum = Math.max(0, parseInt(novoMinimoStr, 10) || 0);
+    const custoNum = Math.max(0, parseFloat(novoCustoStr.replace(',', '.')) || 0);
+    const ehTinta = novaCategoria === 'Tintas';
+    const volMl = ehTinta ? Math.max(1, parseFloat(volumeFrascoStr.replace(',', '.')) || 30) : null;
+    const mlAtual = ehTinta
+      ? qtdNum === 0
+        ? 0
+        : Math.min(
+            volMl || 30,
+            Math.max(
+              0,
+              mlRestanteStr === ''
+                ? volMl || 30
+                : parseFloat(mlRestanteStr.replace(',', '.')) || 0
+            )
+          )
+      : null;
+
+    const payloadBanco: Record<string, any> = {
+      nome: novoNome.trim(),
+      marca: novaMarca.trim() || 'Sem marca',
+      categoria: novaCategoria,
+      quantidade: qtdNum,
+      minimo: minNum,
+      medida: novaMedida.trim() || (ehTinta ? 'frascos' : 'unidades'),
+      custo_unitario: Number(custoNum.toFixed(2)),
+      foto: novaFoto || FOTO_PADRAO,
+      lote: novoLote.trim() || '-',
+      validade: novaValidade || '-',
+      volume_frasco_ml: volMl,
+      ml_restante: mlAtual
+    };
+
     setSalvando(true);
+
+    if (produtoEditandoId !== null) {
+      const { data, error } = await supabase
+        .from('produtos')
+        .update(payloadBanco)
+        .eq('id', produtoEditandoId)
+        .select()
+        .single();
+
+      setSalvando(false);
+
+      if (error) {
+        aviso(`Erro ao salvar alterações: ${error.message}`, 'erro');
+        return;
+      }
+
+      const atualizado = data
+        ? mapProdutoBanco(data)
+        : mapProdutoBanco({ id: produtoEditandoId, ...payloadBanco });
+
+      setProdutos((prev) => prev.map((p) => (p.id === produtoEditandoId ? atualizado : p)));
+      limparFormularioProduto();
+      setAbaAtiva('catalogo');
+      aviso('Alterações salvas com sucesso!', 'sucesso');
+      return;
+    }
+
     const { data, error } = await supabase
       .from('produtos')
-      .insert({
-        nome: novoNome.trim(),
-        marca: novaMarca.trim() || 'Sem marca',
-        categoria: novaCategoria,
-        quantidade: Number(novaQtd) || 0,
-        minimo: Number(novoMinimo) || 0,
-        medida: novaMedida || 'unidades',
-        custo_unitario: Number(novoCusto) || 0,
-        foto: novaFoto || FOTO_PADRAO,
-        lote: novoLote || '-',
-        validade: novaValidade || '-'
-      })
+      .insert(payloadBanco)
       .select()
       .single();
 
@@ -467,48 +754,9 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     }
 
     setProdutos((prev) => [...prev, mapProdutoBanco(data)]);
-    setNovoNome('');
-    setNovaMarca('');
-    setNovaQtd(0);
-    setNovoMinimo(5);
-    setNovoCusto(0);
-    setNovoLote('-');
-    setNovaValidade('-');
-    setNovaFoto('');
+    limparFormularioProduto();
     setAbaAtiva('catalogo');
     aviso('Produto cadastrado com sucesso!', 'sucesso');
-  };
-
-  const salvarEdicao = async () => {
-    if (!produtoEditando) return;
-    setSalvando(true);
-
-    const { error } = await supabase
-      .from('produtos')
-      .update({
-        nome: produtoEditando.nome,
-        marca: produtoEditando.marca,
-        categoria: produtoEditando.categoria,
-        quantidade: produtoEditando.quantidade,
-        minimo: produtoEditando.minimo,
-        medida: produtoEditando.medida,
-        custo_unitario: produtoEditando.custoUnitario,
-        foto: produtoEditando.foto,
-        lote: produtoEditando.lote,
-        validade: produtoEditando.validade
-      })
-      .eq('id', produtoEditando.id);
-
-    setSalvando(false);
-
-    if (error) {
-      aviso(`Erro ao salvar alterações: ${error.message}`, 'erro');
-      return;
-    }
-
-    setProdutos((prev) => prev.map((p) => (p.id === produtoEditando.id ? produtoEditando : p)));
-    setProdutoEditando(null);
-    aviso('Alterações salvas!', 'sucesso');
   };
 
   const excluirProduto = (id: number) => {
@@ -524,7 +772,8 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         }
 
         setProdutos((prev) => prev.filter((p) => p.id !== id));
-        setProdutoEditando(null);
+        limparFormularioProduto();
+        setAbaAtiva('catalogo');
         aviso('Produto excluído do catálogo.', 'sucesso');
       }
     });
@@ -572,6 +821,27 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     const estoqueAtualizado = produtos.map((prod) => {
       const qtdUsada = itensKitPorId.get(prod.id);
       if (!qtdUsada) return prod;
+
+      if (prod.categoria === 'Tintas') {
+        const { novaQtd, novoMlRestante, volume } = calcularBaixaTinta(prod, qtdUsada);
+        updates.push(
+          supabase
+            .from('produtos')
+            .update({
+              quantidade: novaQtd,
+              ml_restante: novoMlRestante,
+              volume_frasco_ml: volume
+            })
+            .eq('id', prod.id)
+        );
+        return {
+          ...prod,
+          quantidade: novaQtd,
+          mlRestante: novoMlRestante,
+          volumeFrascoMl: volume
+        };
+      }
+
       const novaQtd = Math.max(0, prod.quantidade - qtdUsada);
       updates.push(supabase.from('produtos').update({ quantidade: novaQtd }).eq('id', prod.id));
       return { ...prod, quantidade: novaQtd };
@@ -639,6 +909,9 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     });
   };
 
+  const qtdFormNum = parseFloat(novaQtdStr.replace(',', '.')) || 0;
+  const pacoteFormNum = parseFloat(valorPacoteStr.replace(',', '.')) || 0;
+
   return (
     <div className="space-y-6 pb-8 animate-in fade-in max-w-5xl mx-auto">
       <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
@@ -683,7 +956,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
           <button
             onClick={() => solicitarAcessoAdmin('novo')}
             className={`px-3.5 py-2 rounded-lg font-medium border-2 transition-colors ${
-              abaAtiva === 'novo'
+              abaAtiva === 'novo' && produtoEditandoId === null
                 ? 'border-blue-800 bg-blue-800 text-white shadow'
                 : 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
             }`}
@@ -828,6 +1101,13 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               {produtosFiltrados.map((prod) => {
                 const isCritico = prod.quantidade <= prod.minimo;
                 const isZerado = prod.quantidade === 0;
+                const volTinta =
+                  prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
+                const mlTinta = isZerado
+                  ? 0
+                  : prod.mlRestante !== undefined
+                  ? prod.mlRestante
+                  : volTinta;
 
                 return (
                   <div
@@ -863,13 +1143,18 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                     </div>
 
                     <div className="p-4 flex-1 flex flex-col">
-                      <h4
-                        className={`font-bold text-lg leading-tight mb-1 ${
-                          isZerado ? 'text-gray-500' : 'text-gray-800'
-                        }`}
-                      >
-                        {prod.nome}
-                      </h4>
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <h4
+                          className={`font-bold text-lg leading-tight ${
+                            isZerado ? 'text-gray-500' : 'text-gray-800'
+                          }`}
+                        >
+                          {prod.nome}
+                        </h4>
+                        {prod.categoria === 'Tintas' && (
+                          <BateriaTinta mlRestante={mlTinta} volumeTotal={volTinta} />
+                        )}
+                      </div>
 
                       {(prod.categoria === 'Tintas' || prod.categoria === 'Agulhas') && (
                         <div className="flex gap-2 text-xs text-gray-500 mb-3 bg-gray-50 p-1.5 rounded">
@@ -931,47 +1216,46 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       {abaAtiva === 'kits' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 animate-in slide-in-from-right-4">
           <div className="mb-6 border-b pb-4 flex items-center justify-between gap-4">
-  <div>
-    <h3 className="text-xl font-bold text-gray-800">Kits de Sessão (Automação)</h3>
-    <p className="text-sm text-gray-500">
-      {kitsAtivos
-        ? 'Os kits criados aqui também aparecem automaticamente na tela Registrar Trabalho.'
-        : 'Automação desligada: os kits ficam salvos, mas não aparecem em Registrar Trabalho.'}
-    </p>
-  </div>
+            <div>
+              <h3 className="text-xl font-bold text-gray-800">Kits de Sessão (Automação)</h3>
+              <p className="text-sm text-gray-500">
+                {kitsAtivos
+                  ? 'Os kits criados aqui também aparecem automaticamente na tela Registrar Trabalho.'
+                  : 'Automação desligada: os kits ficam salvos, mas não aparecem em Registrar Trabalho.'}
+              </p>
+            </div>
 
-  {/* CHAVE SELETORA ESTILO IPHONE (ON/OFF) */}
-  <button
-    type="button"
-    role="switch"
-    aria-checked={kitsAtivos}
-    onClick={alternarKitsAtivos}
-    title={kitsAtivos ? 'Desativar automação de Kits' : 'Ativar automação de Kits'}
-    className={`relative inline-flex items-center w-16 h-8 rounded-full transition-colors duration-300 focus:outline-none shrink-0 ${
-      kitsAtivos ? 'bg-purple-600' : 'bg-gray-300'
-    }`}
-  >
-    <span
-      className={`absolute left-2 text-[10px] font-bold tracking-wider transition-opacity ${
-        kitsAtivos ? 'text-white/75 opacity-100' : 'opacity-0'
-      }`}
-    >
-      ON
-    </span>
-    <span
-      className={`absolute right-2 text-[10px] font-bold tracking-wider transition-opacity ${
-        !kitsAtivos ? 'text-gray-600/75 opacity-100' : 'opacity-0'
-      }`}
-    >
-      OFF
-    </span>
-    <span
-      className={`inline-block w-6 h-6 bg-white rounded-full shadow-md transform transition-transform duration-300 ${
-        kitsAtivos ? 'translate-x-9' : 'translate-x-1'
-      }`}
-    />
-  </button>
-</div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={kitsAtivos}
+              onClick={alternarKitsAtivos}
+              title={kitsAtivos ? 'Desativar automação de Kits' : 'Ativar automação de Kits'}
+              className={`relative inline-flex items-center w-16 h-8 rounded-full transition-colors duration-300 focus:outline-none shrink-0 ${
+                kitsAtivos ? 'bg-purple-600' : 'bg-gray-300'
+              }`}
+            >
+              <span
+                className={`absolute left-2 text-[10px] font-bold tracking-wider transition-opacity ${
+                  kitsAtivos ? 'text-white/75 opacity-100' : 'opacity-0'
+                }`}
+              >
+                ON
+              </span>
+              <span
+                className={`absolute right-2 text-[10px] font-bold tracking-wider transition-opacity ${
+                  !kitsAtivos ? 'text-gray-600/75 opacity-100' : 'opacity-0'
+                }`}
+              >
+                OFF
+              </span>
+              <span
+                className={`inline-block w-6 h-6 bg-white rounded-full shadow-md transform transition-transform duration-300 ${
+                  kitsAtivos ? 'translate-x-9' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
 
           {kits.length === 0 ? (
             <div className="p-8 text-center text-gray-400 text-sm">
@@ -986,7 +1270,9 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 >
                   <div>
                     <div className="flex justify-between items-start gap-2 mb-3">
-                      <h4 className="font-bold text-purple-900 text-lg leading-tight">{kit.nome}</h4>
+                      <h4 className="font-bold text-purple-900 text-lg leading-tight">
+                        {kit.nome}
+                      </h4>
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => {
@@ -1028,12 +1314,30 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         </div>
       )}
 
-      {/* ABA NOVO PRODUTO */}
+      {/* ABA UNIFICADA: ADICIONAR OU EDITAR PRODUTO */}
       {abaAtiva === 'novo' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 animate-in slide-in-from-right-4 max-w-3xl mx-auto">
-          <div className="mb-6 border-b pb-4">
-            <h3 className="text-xl font-bold text-gray-800">Cadastrar Novo Produto</h3>
-            <p className="text-sm text-gray-500">Salva diretamente no estoque na nuvem.</p>
+          <div className="mb-6 border-b pb-4 flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <h3 className="text-xl font-bold text-gray-800">
+                {produtoEditandoId !== null ? 'Editar Produto' : 'Cadastrar Novo Produto'}
+              </h3>
+              <p className="text-sm text-gray-500">
+                {produtoEditandoId !== null
+                  ? 'Atualize estoque, custo ou nível do frasco direto na nuvem.'
+                  : 'Salva diretamente no estoque na nuvem.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                limparFormularioProduto();
+                setAbaAtiva('catalogo');
+              }}
+              className="px-3.5 py-2 rounded-lg bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 transition-colors"
+            >
+              ← Voltar ao Catálogo
+            </button>
           </div>
 
           <div className="space-y-4">
@@ -1044,9 +1348,9 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               <input
                 type="text"
                 value={novoNome}
-                onChange={(e) => setNovoNome(e.target.value)}
+                onChange={(e) => aoAlterarNomeForm(e.target.value)}
                 className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                placeholder="Ex: Cartucho WJX 07RL"
+                placeholder="Ex: Cartucho WJX 07RL ou Tinta Preto Linha (30ml)"
               />
             </div>
 
@@ -1065,7 +1369,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 <label className="block text-xs font-semibold text-gray-700 mb-1">Categoria</label>
                 <select
                   value={novaCategoria}
-                  onChange={(e) => setNovaCategoria(e.target.value)}
+                  onChange={(e) => aoAlterarCategoriaForm(e.target.value)}
                   className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                 >
                   {CATEGORIAS_PRODUTO.map((c) => (
@@ -1101,12 +1405,14 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
             <div className="grid grid-cols-3 gap-4 border-t border-gray-100 pt-4 mt-2">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Qtd. Inicial
+                  {produtoEditandoId !== null ? 'Qtd. Atual' : 'Qtd. Inicial'}
                 </label>
                 <input
                   type="number"
-                  value={novaQtd}
-                  onChange={(e) => setNovaQtd(Number(e.target.value))}
+                  min={0}
+                  value={novaQtdStr}
+                  onChange={(e) => aoAlterarQtdForm(e.target.value)}
+                  placeholder="Ex: 10"
                   className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold"
                 />
               </div>
@@ -1116,8 +1422,10 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 </label>
                 <input
                   type="number"
-                  value={novoMinimo}
-                  onChange={(e) => setNovoMinimo(Number(e.target.value))}
+                  min={0}
+                  value={novoMinimoStr}
+                  onChange={(e) => setNovoMinimoStr(e.target.value)}
+                  placeholder="5"
                   className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none font-bold text-red-600"
                 />
               </div>
@@ -1133,19 +1441,105 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Custo Unit. (R$)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={novoCusto}
-                  onChange={(e) => setNovoCusto(Number(e.target.value))}
-                  className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                />
+            {/* CALCULADORA DE CUSTO DO PACOTE -> CUSTO UNITÁRIO */}
+            <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-blue-900 mb-1">
+                    Valor Pago no Pacote / Total (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={valorPacoteStr}
+                    onChange={(e) => aoAlterarValorPacoteForm(e.target.value)}
+                    placeholder="Ex: 18.65 (calcula o unitário)"
+                    className="w-full p-3 bg-white border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Custo Unit. (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={novoCustoStr}
+                    onChange={(e) => {
+                      setValorPacoteStr('');
+                      setNovoCustoStr(e.target.value);
+                    }}
+                    placeholder="Ex: 1.87"
+                    className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold text-emerald-700"
+                  />
+                </div>
               </div>
+              <p className="text-[11px] text-blue-800">
+                {pacoteFormNum > 0 && qtdFormNum > 0 ? (
+                  <>
+                    Cálculo automático: <strong>R$ {pacoteFormNum.toFixed(2)}</strong> ÷{' '}
+                    <strong>{qtdFormNum}</strong> ={' '}
+                    <strong className="text-emerald-700">
+                      R$ {(pacoteFormNum / qtdFormNum).toFixed(2)} por {novaMedida || 'unid.'}
+                    </strong>
+                  </>
+                ) : (
+                  'Dica: informe a quantidade acima e o valor total pago no pacote para calcular o custo unitário sozinho.'
+                )}
+              </p>
+            </div>
+
+            {/* CONFIGURAÇÃO DE VOLUME EM ML PARA TINTAS */}
+            {novaCategoria === 'Tintas' && (
+              <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+                    Controle por mL (Bateria da Tinta)
+                  </p>
+                  <BateriaTinta
+                    mlRestante={parseFloat(mlRestanteStr.replace(',', '.')) || 0}
+                    volumeTotal={parseFloat(volumeFrascoStr.replace(',', '.')) || 30}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Volume do Frasco (mL)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min={1}
+                      value={volumeFrascoStr}
+                      onChange={(e) => {
+                        setVolumeFrascoStr(e.target.value);
+                        if (produtoEditandoId === null) setMlRestanteStr(e.target.value);
+                      }}
+                      placeholder="Ex: 30"
+                      className="w-full p-3 bg-white border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      mL no Frasco Aberto
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      value={mlRestanteStr}
+                      onChange={(e) => setMlRestanteStr(e.target.value)}
+                      placeholder="Ex: 30"
+                      className="w-full p-3 bg-white border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">Lote</label>
                 <input
@@ -1166,13 +1560,27 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 flex flex-col sm:flex-row gap-3">
+              {produtoEditandoId !== null && (
+                <button
+                  type="button"
+                  onClick={() => excluirProduto(produtoEditandoId)}
+                  className="py-4 px-5 border-2 border-red-200 bg-red-50 text-red-600 font-bold rounded-xl hover:bg-red-100 transition-colors text-sm"
+                >
+                  Excluir Produto
+                </button>
+              )}
               <button
-                onClick={salvarNovoProduto}
+                type="button"
+                onClick={salvarProdutoFormulario}
                 disabled={salvando}
-                className="w-full bg-blue-600 text-white font-bold py-4 rounded-xl hover:bg-blue-700 shadow-md mt-2 disabled:opacity-50"
+                className="flex-1 bg-blue-600 text-white font-bold py-4 rounded-xl hover:bg-blue-700 shadow-md disabled:opacity-50"
               >
-                {salvando ? 'Salvando...' : 'Salvar no Catálogo'}
+                {salvando
+                  ? 'Salvando...'
+                  : produtoEditandoId !== null
+                  ? 'Salvar Alterações'
+                  : 'Salvar no Catálogo'}
               </button>
             </div>
           </div>
@@ -1287,7 +1695,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         </div>
       )}
 
-      {/* MODAIS */}
+      {/* MODAL PIN ADMIN */}
       {modalPinAcao && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 p-6 text-center space-y-4">
@@ -1325,196 +1733,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         </div>
       )}
 
-      {produtoEditando && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white w-full max-w-md rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] animate-in zoom-in-95">
-            <div className="bg-gray-50 p-4 border-b border-gray-200 flex justify-between items-center">
-              <h3 className="font-bold text-gray-800">Configurar Produto (Admin)</h3>
-              <button
-                onClick={() => setProdutoEditando(null)}
-                className="text-gray-400 hover:text-gray-700 font-bold px-2"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-6">
-              <button
-                onClick={() => excluirProduto(produtoEditando.id)}
-                className="w-full py-3 border-2 border-red-200 bg-red-50 text-red-600 font-bold rounded-xl hover:bg-red-100 transition-colors"
-              >
-                Excluir Produto do Catálogo
-              </button>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Nome do Produto
-                  </label>
-                  <input
-                    type="text"
-                    value={produtoEditando.nome}
-                    onChange={(e) =>
-                      setProdutoEditando({ ...produtoEditando, nome: e.target.value })
-                    }
-                    className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Trocar Foto
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={produtoEditando.foto || FOTO_PADRAO}
-                      alt={produtoEditando.nome}
-                      className="w-12 h-12 rounded-lg object-cover border shrink-0"
-                    />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) =>
-                        comprimirFotoProduto(e, (fotoNova) =>
-                          setProdutoEditando({ ...produtoEditando, foto: fotoNova })
-                        )
-                      }
-                      className="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Marca</label>
-                    <input
-                      type="text"
-                      value={produtoEditando.marca}
-                      onChange={(e) =>
-                        setProdutoEditando({ ...produtoEditando, marca: e.target.value })
-                      }
-                      className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Categoria
-                    </label>
-                    <select
-                      value={produtoEditando.categoria}
-                      onChange={(e) =>
-                        setProdutoEditando({ ...produtoEditando, categoria: e.target.value })
-                      }
-                      className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
-                    >
-                      {CATEGORIAS_PRODUTO.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Quantidade Atual
-                    </label>
-                    <input
-                      type="number"
-                      value={produtoEditando.quantidade}
-                      onChange={(e) =>
-                        setProdutoEditando({
-                          ...produtoEditando,
-                          quantidade: Number(e.target.value)
-                        })
-                      }
-                      className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm font-bold text-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-red-600 mb-1">
-                      Alerta Mínimo
-                    </label>
-                    <input
-                      type="number"
-                      value={produtoEditando.minimo}
-                      onChange={(e) =>
-                        setProdutoEditando({ ...produtoEditando, minimo: Number(e.target.value) })
-                      }
-                      className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none shadow-sm text-red-600 font-bold"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Custo Unitário (R$)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={produtoEditando.custoUnitario}
-                    onChange={(e) =>
-                      setProdutoEditando({
-                        ...produtoEditando,
-                        custoUnitario: Number(e.target.value)
-                      })
-                    }
-                    className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
-                  />
-                </div>
-
-                {(produtoEditando.categoria === 'Tintas' ||
-                  produtoEditando.categoria === 'Agulhas') && (
-                  <div className="grid grid-cols-2 gap-4 border-t border-gray-100 pt-4 mt-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Lote (Anvisa)
-                      </label>
-                      <input
-                        type="text"
-                        value={produtoEditando.lote}
-                        onChange={(e) =>
-                          setProdutoEditando({ ...produtoEditando, lote: e.target.value })
-                        }
-                        className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Validade
-                      </label>
-                      <input
-                        type="date"
-                        value={produtoEditando.validade === '-' ? '' : produtoEditando.validade}
-                        onChange={(e) =>
-                          setProdutoEditando({
-                            ...produtoEditando,
-                            validade: e.target.value || '-'
-                          })
-                        }
-                        className="w-full p-3 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="p-4 border-t border-gray-100 bg-white">
-              <button
-                onClick={salvarEdicao}
-                disabled={salvando}
-                className="w-full bg-blue-600 text-white font-bold py-4 rounded-xl hover:bg-blue-700 shadow-md disabled:opacity-50"
-              >
-                {salvando ? 'Salvando...' : 'Salvar Alterações'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {/* MODAL LISTA DE COMPRAS */}
       {modalListaCompras && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh] animate-in zoom-in-95">
@@ -1829,16 +2048,24 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 />
               </div>
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-gray-700">Itens do Estoque</label>
+                <label className="block text-xs font-bold text-gray-700">
+                  Itens do Estoque (para tintas, informe em mL)
+                </label>
                 {produtos.map((prod) => (
                   <div
                     key={prod.id}
                     className="flex items-center justify-between p-2.5 bg-gray-50 rounded-lg border border-gray-200"
                   >
-                    <span className="text-sm font-medium text-gray-800">{prod.nome}</span>
+                    <span className="text-sm font-medium text-gray-800">
+                      {prod.nome}
+                      {prod.categoria === 'Tintas' && (
+                        <span className="text-[11px] text-purple-600 font-bold ml-1">(mL)</span>
+                      )}
+                    </span>
                     <input
                       type="number"
                       min={0}
+                      step={prod.categoria === 'Tintas' ? '0.5' : '1'}
                       value={novoKitItens[prod.id] || 0}
                       onChange={(e) =>
                         setNovoKitItens((prev) => ({

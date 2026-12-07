@@ -71,292 +71,6 @@ const obterUltimaSessao = (sessoes: SessaoHistorico[]): SessaoHistorico | null =
   return maisRecente;
 };
 
-const PONTOS_SELO_ESTRELADO = Array.from({ length: 32 }, (_, i) => {
-  const angulo = (i * Math.PI) / 16;
-  const raio = i % 2 === 0 ? 22.2 : 18.2;
-  const x = (24 + Math.cos(angulo) * raio).toFixed(2);
-  const y = (24 + Math.sin(angulo) * raio).toFixed(2);
-  return `${x},${y}`;
-}).join(' ');
-
-const SeloCicatrizada = ({
-  dias,
-  tamanho = 'sm'
-}: {
-  dias: number;
-  tamanho?: 'sm' | 'md';
-}) => {
-  const rawId = useId().replace(/:/g, '');
-  const gradCorpoId = `selo-corpo-${rawId}`;
-  const gradBordaId = `selo-borda-${rawId}`;
-  const classeTamanho = tamanho === 'md' ? 'w-8 h-8' : 'w-6 h-6';
-
-  return (
-    <span
-      className="inline-flex items-center shrink-0 select-none group/selo"
-      title={`100% Cicatrizada (${dias} dias desde a sessão)`}
-    >
-      <svg
-        viewBox="0 0 48 48"
-        className={`${classeTamanho} drop-shadow-[0_2px_4px_rgba(5,150,105,0.35)] transition-transform duration-200 group-hover/selo:scale-110`}
-        aria-label="Selo de tattoo cicatrizada"
-      >
-        <defs>
-          <linearGradient id={gradCorpoId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#34d399" />
-            <stop offset="50%" stopColor="#10b981" />
-            <stop offset="100%" stopColor="#047857" />
-          </linearGradient>
-          <linearGradient id={gradBordaId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#fde68a" />
-            <stop offset="50%" stopColor="#a7f3d0" />
-            <stop offset="100%" stopColor="#059669" />
-          </linearGradient>
-        </defs>
-
-        <polygon
-          points={PONTOS_SELO_ESTRELADO}
-          fill={`url(#${gradCorpoId})`}
-          stroke={`url(#${gradBordaId})`}
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-
-        <circle
-          cx="24"
-          cy="24"
-          r="14.2"
-          fill="none"
-          stroke="#064e3b"
-          strokeOpacity="0.35"
-          strokeWidth="1.4"
-        />
-
-        <circle
-          cx="24"
-          cy="24"
-          r="12.4"
-          fill="none"
-          stroke="#fef3c7"
-          strokeOpacity="0.9"
-          strokeWidth="1.1"
-          strokeDasharray="2.2 1.8"
-        />
-
-        <path
-          d="M 16 15.5 A 10 10 0 0 1 31 15"
-          fill="none"
-          stroke="#ffffff"
-          strokeOpacity="0.35"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-
-        <polyline
-          points="17.8 24.5 22.1 28.8 30.5 19.8"
-          fill="none"
-          stroke="#ffffff"
-          strokeWidth="3.3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-};
-
-const BarraCicatrizacao = ({
-  dataSessao,
-  ocultarApos45Dias = false
-}: {
-  dataSessao: string;
-  ocultarApos45Dias?: boolean;
-}) => {
-  const dias = calcularDiasCicatrizacao(dataSessao);
-  if (dias === null) return null;
-
-  if (dias >= 45 && ocultarApos45Dias) {
-    return null;
-  }
-
-  if (dias >= 45) {
-    return (
-      <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <SeloCicatrizada dias={dias} tamanho="md" />
-          <div>
-            <p className="text-xs font-bold text-emerald-800 leading-tight">
-              Tattoo 100% Cicatrizada
-            </p>
-            <p className="text-[11px] text-gray-500">
-              Ciclo concluído • {dias} dias desde o procedimento
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
-  const largura = dias === 0 ? 4 : porcentagem;
-
-  const hueFinal = Math.round((porcentagem / 100) * 145);
-  const hueInicial = Math.max(0, hueFinal - 22);
-  const corFundoBarra =
-    dias >= 30
-      ? 'linear-gradient(90deg, #10b981, #059669)'
-      : `linear-gradient(90deg, hsl(${hueInicial}, 85%, 54%), hsl(${hueFinal}, 82%, 46%))`;
-
-  const classeCorTexto =
-    dias < 7 ? 'text-red-600' : dias < 22 ? 'text-amber-600' : 'text-emerald-600';
-
-  return (
-    <div className="mt-3 pt-2.5 border-t border-gray-100">
-      <div className="flex justify-between items-center text-[11px] mb-1.5 gap-2">
-        <span className="text-gray-500 font-medium">
-          {dias >= 30 ? (
-            <>
-              Cicatrização:{' '}
-              <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
-            </>
-          ) : (
-            <>
-              Dias para cicatrização:{' '}
-              <strong className="text-gray-800">{dias} de 30 dias</strong>
-            </>
-          )}
-        </span>
-        <span className={`font-bold ${classeCorTexto}`}>{porcentagem}% cicatrizado</span>
-      </div>
-
-      <div className="relative pt-0.5 pb-3.5">
-        <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden border border-gray-200/80">
-          <div
-            className="h-full rounded-full transition-all duration-500"
-            style={{ width: `${largura}%`, background: corFundoBarra }}
-          />
-        </div>
-
-        <div
-          className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
-          style={{ left: '23.33%' }}
-          title="Marco de 7 dias (1º retorno)"
-        >
-          <span
-            className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
-              dias >= 30
-                ? 'bg-emerald-600'
-                : dias >= 7
-                ? 'bg-amber-500'
-                : 'bg-gray-400'
-            }`}
-          />
-          <span
-            className={`text-[9px] font-bold leading-none mt-0.5 ${
-              dias >= 30
-                ? 'text-emerald-700'
-                : dias >= 7
-                ? 'text-amber-700'
-                : 'text-gray-400'
-            }`}
-          >
-            7d
-          </span>
-        </div>
-
-        <span
-          className={`absolute right-0 bottom-0 text-[9px] font-bold leading-none ${
-            dias >= 30 ? 'text-emerald-700' : 'text-gray-400'
-          }`}
-        >
-          30d
-        </span>
-      </div>
-    </div>
-  );
-};
-
-const obterIniciais = (nome: string) => {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
-  if (partes.length === 0) return 'CL';
-  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
-  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
-};
-
-const PALETA_AVATAR = [
-  'bg-blue-100 text-blue-700 border-blue-200',
-  'bg-purple-100 text-purple-700 border-purple-200',
-  'bg-emerald-100 text-emerald-700 border-emerald-200',
-  'bg-amber-100 text-amber-800 border-amber-200',
-  'bg-rose-100 text-rose-700 border-rose-200',
-  'bg-cyan-100 text-cyan-800 border-cyan-200',
-  'bg-indigo-100 text-indigo-700 border-indigo-200'
-];
-
-const obterCorAvatar = (nome: string) => {
-  let soma = 0;
-  for (let i = 0; i < nome.length; i++) {
-    soma += nome.charCodeAt(i);
-  }
-  return PALETA_AVATAR[soma % PALETA_AVATAR.length];
-};
-
-const formatarTelefone = (fone: string) => {
-  const nums = (fone || '').replace(/\D/g, '');
-  if (nums.length === 11) return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
-  if (nums.length === 10) return `(${nums.slice(0, 2)}) ${nums.slice(2, 6)}-${nums.slice(6)}`;
-  return fone;
-};
-
-const formatarInsta = (insta: string) => {
-  const limpo = (insta || '').trim();
-  if (!limpo || limpo === '-' || limpo === '@lead' || limpo === '@cliente') return '';
-  return limpo.startsWith('@') ? limpo : `@${limpo}`;
-};
-
-const corBadgeStatus = (status: string) => {
-  if (status.includes('Sinal')) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
-  if (status.includes('Orçamento')) return 'bg-amber-100 text-amber-800 border-amber-200';
-  return 'bg-blue-100 text-blue-800 border-blue-200';
-};
-
-const montarPayloadBanco = (dados: any, status: string, base?: ClientePerfil) => ({
-  nome: dados.nome || base?.nome,
-  cpf: dados.cpf,
-  rg: dados.rg,
-  nascimento: dados.nascimento,
-  sexo: dados.sexo,
-  tipo_sanguineo: dados.tipoSanguineo,
-  como_conheceu: dados.comoConheceu,
-  instagram:
-    dados.instagram && dados.instagram !== '@cliente'
-      ? dados.instagram
-      : base?.instagram || '-',
-  telefone: dados.telefone || base?.telefone,
-  email: dados.email,
-  cep: dados.cep,
-  endereco: dados.endereco,
-  bairro: dados.bairro,
-  cidade: dados.cidade || base?.cidade,
-  servico: dados.servico,
-  regiao_corpo: dados.regiaoCorpo,
-  descricao_procedimento: dados.descricaoProcedimento,
-  status,
-  alertas_saude: dados.alertasSaude || [],
-  respostas_resumo: dados.respostasResumo || [],
-  assinatura_tipo: dados.assinaturaTipo,
-  assinatura_img: dados.assinaturaImg || null
-});
-
-const enviarWhatsAppCliente = (cli: ClientePerfil) => {
-  const foneLimpo = cli.telefone.replace(/\D/g, '');
-  const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
-  const msg = encodeURIComponent(
-    `Olá ${cli.nome}! Tudo bem? Aqui está a sua cópia atualizada da Ficha de Anamnese e comprovante de sessões no estúdio *BaiersArt Tattoo*. Qualquer dúvida sobre os cuidados, estou à disposição!`
-  );
-  window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
-};
-
 const Icone = ({ tipo, className = 'w-4 h-4' }: { tipo: string; className?: string }) => {
   const props = {
     className,
@@ -518,6 +232,361 @@ const Icone = ({ tipo, className = 'w-4 h-4' }: { tipo: string; className?: stri
   }
 };
 
+const PONTOS_SELO_ESTRELADO = Array.from({ length: 32 }, (_, i) => {
+  const angulo = (i * Math.PI) / 16;
+  const raio = i % 2 === 0 ? 22.2 : 18.2;
+  const x = (24 + Math.cos(angulo) * raio).toFixed(2);
+  const y = (24 + Math.sin(angulo) * raio).toFixed(2);
+  return `${x},${y}`;
+}).join(' ');
+
+const SeloCicatrizada = ({
+  dias,
+  tamanho = 'sm'
+}: {
+  dias: number;
+  tamanho?: 'sm' | 'md';
+}) => {
+  const rawId = useId().replace(/:/g, '');
+  const gradCorpoId = `selo-corpo-${rawId}`;
+  const gradBordaId = `selo-borda-${rawId}`;
+  const classeTamanho = tamanho === 'md' ? 'w-8 h-8' : 'w-6 h-6';
+
+  return (
+    <span
+      className="inline-flex items-center shrink-0 select-none group/selo"
+      title={`100% Cicatrizada (${dias} dias desde a sessão)`}
+    >
+      <svg
+        viewBox="0 0 48 48"
+        className={`${classeTamanho} drop-shadow-[0_2px_4px_rgba(5,150,105,0.35)] transition-transform duration-200 group-hover/selo:scale-110`}
+        aria-label="Selo de tattoo cicatrizada"
+      >
+        <defs>
+          <linearGradient id={gradCorpoId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#34d399" />
+            <stop offset="50%" stopColor="#10b981" />
+            <stop offset="100%" stopColor="#047857" />
+          </linearGradient>
+          <linearGradient id={gradBordaId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fde68a" />
+            <stop offset="50%" stopColor="#a7f3d0" />
+            <stop offset="100%" stopColor="#059669" />
+          </linearGradient>
+        </defs>
+
+        <polygon
+          points={PONTOS_SELO_ESTRELADO}
+          fill={`url(#${gradCorpoId})`}
+          stroke={`url(#${gradBordaId})`}
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+
+        <circle
+          cx="24"
+          cy="24"
+          r="14.2"
+          fill="none"
+          stroke="#064e3b"
+          strokeOpacity="0.35"
+          strokeWidth="1.4"
+        />
+
+        <circle
+          cx="24"
+          cy="24"
+          r="12.4"
+          fill="none"
+          stroke="#fef3c7"
+          strokeOpacity="0.9"
+          strokeWidth="1.1"
+          strokeDasharray="2.2 1.8"
+        />
+
+        <path
+          d="M 16 15.5 A 10 10 0 0 1 31 15"
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity="0.35"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+
+        <polyline
+          points="17.8 24.5 22.1 28.8 30.5 19.8"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="3.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+};
+
+const enviarLembreteRetoqueWhatsApp = (nome: string, telefone: string, dias: number) => {
+  const foneLimpo = (telefone || '').replace(/\D/g, '');
+  if (!foneLimpo) return;
+  const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
+  const primeiroNome = nome.trim().split(' ')[0] || nome;
+  const msg = encodeURIComponent(
+    `Olá ${primeiroNome}! Tudo bem? Sua tattoo já completou ${dias} dias de cicatrização! Passando para lembrar que o prazo para agendamento do retoque é de até 30 dias. Como ela está ficando? Se precisar de algum retoque, já podemos deixar seu horário reservado!`
+  );
+  window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
+};
+
+const BarraCicatrizacao = ({
+  dataSessao,
+  ocultarApos45Dias = false,
+  clienteNome,
+  clienteTelefone
+}: {
+  dataSessao: string;
+  ocultarApos45Dias?: boolean;
+  clienteNome?: string;
+  clienteTelefone?: string;
+}) => {
+  const dias = calcularDiasCicatrizacao(dataSessao);
+  if (dias === null) return null;
+
+  if (dias >= 45 && ocultarApos45Dias) {
+    return null;
+  }
+
+  if (dias >= 45) {
+    return (
+      <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <SeloCicatrizada dias={dias} tamanho="md" />
+          <div>
+            <p className="text-xs font-bold text-emerald-800 leading-tight">
+              Tattoo 100% Cicatrizada
+            </p>
+            <p className="text-[11px] text-gray-500">
+              Ciclo concluído • {dias} dias desde o procedimento
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
+  const largura = dias === 0 ? 4 : porcentagem;
+
+  const hueFinal = Math.round((porcentagem / 100) * 145);
+  const hueInicial = Math.max(0, hueFinal - 22);
+  const corFundoBarra =
+    dias >= 30
+      ? 'linear-gradient(90deg, #10b981, #059669)'
+      : `linear-gradient(90deg, hsl(${hueInicial}, 85%, 54%), hsl(${hueFinal}, 82%, 46%))`;
+
+  const classeCorTexto =
+    dias < 7 ? 'text-red-600' : dias < 22 ? 'text-amber-600' : 'text-emerald-600';
+
+  const emJanelaRetoque = dias >= 20 && dias <= 30;
+  const diasRestantesRetoque = Math.max(0, 30 - dias);
+  const temTelefone = Boolean((clienteTelefone || '').replace(/\D/g, ''));
+
+  return (
+    <div className="mt-3 pt-2.5 border-t border-gray-100">
+      <div className="flex justify-between items-center text-[11px] mb-1.5 gap-2">
+        <span className="text-gray-500 font-medium">
+          {dias >= 30 ? (
+            <>
+              Cicatrização:{' '}
+              <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
+            </>
+          ) : (
+            <>
+              Dias para cicatrização:{' '}
+              <strong className="text-gray-800">{dias} de 30 dias</strong>
+            </>
+          )}
+        </span>
+        <span className={`font-bold ${classeCorTexto}`}>{porcentagem}% cicatrizado</span>
+      </div>
+
+      <div className="relative pt-0.5 pb-3.5">
+        <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden border border-gray-200/80">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${largura}%`, background: corFundoBarra }}
+          />
+        </div>
+
+        {/* Marco de 7 dias (23.33%) */}
+        <div
+          className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
+          style={{ left: '23.33%' }}
+          title="Marco de 7 dias (1º retorno)"
+        >
+          <span
+            className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
+              dias >= 30
+                ? 'bg-emerald-600'
+                : dias >= 7
+                ? 'bg-amber-500'
+                : 'bg-gray-400'
+            }`}
+          />
+          <span
+            className={`text-[9px] font-bold leading-none mt-0.5 ${
+              dias >= 30
+                ? 'text-emerald-700'
+                : dias >= 7
+                ? 'text-amber-700'
+                : 'text-gray-400'
+            }`}
+          >
+            7d
+          </span>
+        </div>
+
+        {/* Marco de 20 dias (66.67%) - Aviso para agendar retoque antes dos 30d */}
+        <div
+          className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
+          style={{ left: '66.67%' }}
+          title="Marco de 20 dias (Enviar lembrete de retoque)"
+        >
+          <span
+            className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
+              dias >= 30
+                ? 'bg-emerald-600'
+                : dias >= 20
+                ? 'bg-blue-600'
+                : 'bg-gray-400'
+            }`}
+          />
+          <span
+            className={`text-[9px] font-bold leading-none mt-0.5 ${
+              dias >= 30
+                ? 'text-emerald-700'
+                : dias >= 20
+                ? 'text-blue-700'
+                : 'text-gray-400'
+            }`}
+          >
+            20d
+          </span>
+        </div>
+
+        <span
+          className={`absolute right-0 bottom-0 text-[9px] font-bold leading-none ${
+            dias >= 30 ? 'text-emerald-700' : 'text-gray-400'
+          }`}
+        >
+          30d
+        </span>
+      </div>
+
+      {emJanelaRetoque && clienteNome && temTelefone && (
+        <div className="mt-1.5 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-semibold text-blue-900">
+            {diasRestantesRetoque === 0
+              ? 'Último dia para agendar retoque (30d)'
+              : `Lembrete de retoque • faltam ${diasRestantesRetoque} dia(s) para 30d`}
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              enviarLembreteRetoqueWhatsApp(clienteNome, clienteTelefone || '', dias);
+            }}
+            className="inline-flex items-center gap-1 bg-emerald-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-md hover:bg-emerald-700 transition-colors shadow-2xs shrink-0"
+          >
+            <Icone tipo="whatsapp" className="w-3.5 h-3.5" />
+            <span>Lembrar Retoque</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const obterIniciais = (nome: string) => {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return 'CL';
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+};
+
+const PALETA_AVATAR = [
+  'bg-blue-100 text-blue-700 border-blue-200',
+  'bg-purple-100 text-purple-700 border-purple-200',
+  'bg-emerald-100 text-emerald-700 border-emerald-200',
+  'bg-amber-100 text-amber-800 border-amber-200',
+  'bg-rose-100 text-rose-700 border-rose-200',
+  'bg-cyan-100 text-cyan-800 border-cyan-200',
+  'bg-indigo-100 text-indigo-700 border-indigo-200'
+];
+
+const obterCorAvatar = (nome: string) => {
+  let soma = 0;
+  for (let i = 0; i < nome.length; i++) {
+    soma += nome.charCodeAt(i);
+  }
+  return PALETA_AVATAR[soma % PALETA_AVATAR.length];
+};
+
+const formatarTelefone = (fone: string) => {
+  const nums = (fone || '').replace(/\D/g, '');
+  if (nums.length === 11) return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
+  if (nums.length === 10) return `(${nums.slice(0, 2)}) ${nums.slice(2, 6)}-${nums.slice(6)}`;
+  return fone;
+};
+
+const formatarInsta = (insta: string) => {
+  const limpo = (insta || '').trim();
+  if (!limpo || limpo === '-' || limpo === '@lead' || limpo === '@cliente') return '';
+  return limpo.startsWith('@') ? limpo : `@${limpo}`;
+};
+
+const corBadgeStatus = (status: string) => {
+  if (status.includes('Sinal')) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+  if (status.includes('Orçamento')) return 'bg-amber-100 text-amber-800 border-amber-200';
+  return 'bg-blue-100 text-blue-800 border-blue-200';
+};
+
+const montarPayloadBanco = (dados: any, status: string, base?: ClientePerfil) => ({
+  nome: dados.nome || base?.nome,
+  cpf: dados.cpf,
+  rg: dados.rg,
+  nascimento: dados.nascimento,
+  sexo: dados.sexo,
+  tipo_sanguineo: dados.tipoSanguineo,
+  como_conheceu: dados.comoConheceu,
+  instagram:
+    dados.instagram && dados.instagram !== '@cliente'
+      ? dados.instagram
+      : base?.instagram || '-',
+  telefone: dados.telefone || base?.telefone,
+  email: dados.email,
+  cep: dados.cep,
+  endereco: dados.endereco,
+  bairro: dados.bairro,
+  cidade: dados.cidade || base?.cidade,
+  servico: dados.servico,
+  regiao_corpo: dados.regiaoCorpo,
+  descricao_procedimento: dados.descricaoProcedimento,
+  status,
+  alertas_saude: dados.alertasSaude || [],
+  respostas_resumo: dados.respostasResumo || [],
+  assinatura_tipo: dados.assinaturaTipo,
+  assinatura_img: dados.assinaturaImg || null
+});
+
+const enviarWhatsAppCliente = (cli: ClientePerfil) => {
+  const foneLimpo = cli.telefone.replace(/\D/g, '');
+  const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
+  const msg = encodeURIComponent(
+    `Olá ${cli.nome}! Tudo bem? Aqui está a sua cópia atualizada da Ficha de Anamnese e comprovante de sessões no estúdio *BaiersArt Tattoo*. Qualquer dúvida sobre os cuidados, estou à disposição!`
+  );
+  window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
+};
+
 export default function Clientes({
   clientes,
   setClientes,
@@ -622,7 +691,10 @@ export default function Clientes({
       );
     } catch (err) {
       console.error('Erro ao ler PDF da ficha:', err);
-      aviso('Não foi possível ler este PDF. Verifique se o arquivo não está protegido por senha.', 'erro');
+      aviso(
+        'Não foi possível ler este PDF. Verifique se o arquivo não está protegido por senha.',
+        'erro'
+      );
     } finally {
       setImportandoPdf(false);
     }
@@ -630,7 +702,9 @@ export default function Clientes({
 
   const abrirPerfilCliente = (cli: ClientePerfil) => {
     setClienteAtivo(cli);
-    setAbaPerfil(isFichaPendente(cli) ? 'anamnese' : cli.sessoes.length > 0 ? 'sessoes' : 'anamnese');
+    setAbaPerfil(
+      isFichaPendente(cli) ? 'anamnese' : cli.sessoes.length > 0 ? 'sessoes' : 'anamnese'
+    );
     setModo('perfil');
   };
 
@@ -874,7 +948,12 @@ export default function Clientes({
         </div>
 
         {ultimaSessao && (
-          <BarraCicatrizacao dataSessao={ultimaSessao.data} ocultarApos45Dias />
+          <BarraCicatrizacao
+            dataSessao={ultimaSessao.data}
+            ocultarApos45Dias
+            clienteNome={cli.nome}
+            clienteTelefone={cli.telefone}
+          />
         )}
       </div>
     );
@@ -1394,18 +1473,18 @@ export default function Clientes({
                   <span>Ficha de Anamnese</span>
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                {!fichaAtivaPendente && (
-  <button
-    type="button"
-    disabled={importandoPdf}
-    onClick={() => abrirSeletorImportarPdf('existente')}
-    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50"
-    title="Importar ficha em PDF para este cliente"
-  >
-    <Icone tipo="importar" className="w-3.5 h-3.5" />
-    <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
-  </button>
-)}
+                  {!fichaAtivaPendente && (
+                    <button
+                      type="button"
+                      disabled={importandoPdf}
+                      onClick={() => abrirSeletorImportarPdf('existente')}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+                      title="Importar ficha em PDF para este cliente"
+                    >
+                      <Icone tipo="importar" className="w-3.5 h-3.5" />
+                      <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+                    </button>
+                  )}
 
                   <span
                     className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${
@@ -1634,7 +1713,11 @@ export default function Clientes({
                             </span>
                           </p>
 
-                          <BarraCicatrizacao dataSessao={sessao.data} />
+                          <BarraCicatrizacao
+                            dataSessao={sessao.data}
+                            clienteNome={clienteAtivo.nome}
+                            clienteTelefone={clienteAtivo.telefone}
+                          />
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 bg-gray-50 p-3 rounded-xl border border-gray-100 text-center">

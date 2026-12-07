@@ -10,6 +10,8 @@ export type Produto = {
   foto: string;
   lote: string;
   validade: string;
+  volumeFrascoMl?: number;
+  mlRestante?: number;
 };
 
 export type SessaoHistorico = {

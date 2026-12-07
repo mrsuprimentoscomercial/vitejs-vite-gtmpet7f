@@ -115,19 +115,75 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
   }
 };
 
-const mapProduto = (p: any): Produto => ({
-  id: p.id,
-  nome: p.nome,
-  marca: p.marca || '',
-  categoria: p.categoria || 'Diversos',
-  quantidade: p.quantidade ?? 0,
-  minimo: p.minimo ?? 0,
-  medida: p.medida || 'unidades',
-  custoUnitario: Number(p.custo_unitario) || 0,
-  foto: p.foto || FOTO_PRODUTO_PADRAO,
-  lote: p.lote || '-',
-  validade: p.validade || '-'
-});
+const detectarVolumeMlPeloNome = (nome: string): number => {
+  const m = (nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+  if (m) {
+    const val = parseFloat(m[1].replace(',', '.'));
+    if (val > 0) return val;
+  }
+  return 30;
+};
+
+const calcularBaixaTinta = (prod: Produto, mlGasto: number) => {
+  const volume =
+    prod.volumeFrascoMl && prod.volumeFrascoMl > 0
+      ? prod.volumeFrascoMl
+      : detectarVolumeMlPeloNome(prod.nome);
+
+  if (prod.quantidade <= 0) {
+    return { novaQtd: 0, novoMlRestante: 0, volume };
+  }
+
+  const mlAbertoAtual =
+    prod.mlRestante !== undefined && prod.mlRestante > 0
+      ? Math.min(prod.mlRestante, volume)
+      : volume;
+
+  const totalMlAntes = (prod.quantidade - 1) * volume + mlAbertoAtual;
+  const totalMlDepois = Math.max(0, Number((totalMlAntes - mlGasto).toFixed(2)));
+
+  if (totalMlDepois <= 0) {
+    return { novaQtd: 0, novoMlRestante: 0, volume };
+  }
+
+  const novaQtd = Math.ceil(totalMlDepois / volume);
+  const resto = Number((totalMlDepois % volume).toFixed(2));
+  const novoMlRestante = resto === 0 ? volume : resto;
+
+  return { novaQtd, novoMlRestante, volume };
+};
+
+const mapProduto = (p: any): Produto => {
+  const ehTinta = (p.categoria || '') === 'Tintas';
+  const volumeFrascoMl = ehTinta
+    ? Number(p.volume_frasco_ml) > 0
+      ? Number(p.volume_frasco_ml)
+      : detectarVolumeMlPeloNome(p.nome)
+    : undefined;
+  const mlRestante = ehTinta
+    ? p.ml_restante !== null && p.ml_restante !== undefined
+      ? Number(p.ml_restante)
+      : (p.quantidade ?? 0) > 0
+      ? volumeFrascoMl
+      : 0
+    : undefined;
+
+  return {
+    id: p.id,
+    nome: p.nome,
+    marca: p.marca || '',
+    categoria: p.categoria || 'Diversos',
+    quantidade: p.quantidade ?? 0,
+    minimo: p.minimo ?? 0,
+    medida: p.medida || 'unidades',
+    custoUnitario: Number(p.custo_unitario) || 0,
+    foto: p.foto || FOTO_PRODUTO_PADRAO,
+    lote: p.lote || '-',
+    validade: p.validade || '-',
+    volumeFrascoMl,
+    mlRestante
+  };
+};
 
 const mapSessao = (s: any): SessaoHistorico => ({
   id: s.id,
@@ -400,11 +456,37 @@ export default function App() {
     const novoStatus = `Cliente (${totalSessoes} ${totalSessoes === 1 ? 'tattoo' : 'tattoos'})`;
 
     const produtosPorId = new Map(produtos.map((p) => [p.id, p]));
+    const alteracoesEstoque = new Map<
+      number,
+      { quantidade: number; mlRestante?: number; volumeFrascoMl?: number }
+    >();
+
     const updatesEstoque = Object.entries(materiaisGastos).flatMap(([prodIdStr, qtdGasta]) => {
       if (qtdGasta <= 0) return [];
       const prod = produtosPorId.get(Number(prodIdStr));
       if (!prod) return [];
+
+      if (prod.categoria === 'Tintas') {
+        const { novaQtd, novoMlRestante, volume } = calcularBaixaTinta(prod, qtdGasta);
+        alteracoesEstoque.set(prod.id, {
+          quantidade: novaQtd,
+          mlRestante: novoMlRestante,
+          volumeFrascoMl: volume
+        });
+        return [
+          supabase
+            .from('produtos')
+            .update({
+              quantidade: novaQtd,
+              ml_restante: novoMlRestante,
+              volume_frasco_ml: volume
+            })
+            .eq('id', prod.id)
+        ];
+      }
+
       const novaQtd = Math.max(0, prod.quantidade - qtdGasta);
+      alteracoesEstoque.set(prod.id, { quantidade: novaQtd });
       return [supabase.from('produtos').update({ quantidade: novaQtd }).eq('id', prod.id)];
     });
 
@@ -430,13 +512,11 @@ export default function App() {
       )
     );
 
-    if (updatesEstoque.length > 0) {
+    if (alteracoesEstoque.size > 0) {
       setProdutos((prev) =>
         prev.map((prod) => {
-          const qtdGasta = materiaisGastos[prod.id] || 0;
-          return qtdGasta > 0
-            ? { ...prod, quantidade: Math.max(0, prod.quantidade - qtdGasta) }
-            : prod;
+          const alt = alteracoesEstoque.get(prod.id);
+          return alt ? { ...prod, ...alt } : prod;
         })
       );
     }

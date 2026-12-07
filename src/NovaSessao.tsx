@@ -31,6 +31,45 @@ type KitPronto = {
 const FOTO_PADRAO_SESSAO =
   'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?auto=format&fit=crop&q=80&w=800&h=600&dpr=2';
 
+const OPCOES_DURACAO = [
+  { valor: 0.5, label: '30m' },
+  { valor: 1, label: '1h' },
+  { valor: 2, label: '2h' },
+  { valor: 3, label: '3h' },
+  { valor: 4, label: '4h' },
+  { valor: 6, label: '6h' }
+];
+
+const OPCOES_BATOQUE = [
+  { sigla: 'P', ml: 0.5, label: '0,5mL' },
+  { sigla: 'M', ml: 1, label: '1mL' },
+  { sigla: 'G', ml: 2, label: '2mL' },
+  { sigla: 'GG', ml: 4, label: '4mL' }
+] as const;
+
+const formatarMl = (valor: number) => {
+  const arred = Math.round(valor * 10) / 10;
+  return Number.isInteger(arred) ? String(arred) : arred.toFixed(1).replace('.', ',');
+};
+
+const obterVolumeTinta = (prod: Produto): number => {
+  if (prod.volumeFrascoMl && prod.volumeFrascoMl > 0) return prod.volumeFrascoMl;
+  const m = (prod.nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+  if (m) {
+    const val = parseFloat(m[1].replace(',', '.'));
+    if (val > 0) return val;
+  }
+  return 30;
+};
+
+const calcularCustoMaterial = (prod: Produto, qtdOuMl: number): number => {
+  if (prod.categoria === 'Tintas') {
+    const volume = obterVolumeTinta(prod);
+    return (prod.custoUnitario / volume) * qtdOuMl;
+  }
+  return prod.custoUnitario * qtdOuMl;
+};
+
 export default function NovaSessao({
   clientes,
   setClientes,
@@ -57,7 +96,10 @@ export default function NovaSessao({
   const [regiaoTattoo, setRegiaoTattoo] = useState('');
   const [fotoRefAmpliada, setFotoRefAmpliada] = useState<string | null>(null);
 
-  const [materiaisSelecionados, setMateriaisSelecionados] = useState<{ [produtoId: number]: number }>({});
+  // Para produtos normais = unidades; para Tintas = mL consumidos
+  const [materiaisSelecionados, setMateriaisSelecionados] = useState<{
+    [produtoId: number]: number;
+  }>({});
   const [modalEstoqueAberto, setModalEstoqueAberto] = useState(false);
   const [buscaEstoque, setBuscaEstoque] = useState('');
   const [kitsProntos, setKitsProntos] = useState<KitPronto[]>([]);
@@ -117,8 +159,7 @@ export default function NovaSessao({
     setPreenchendoFichaExistente(false);
     setTemSinal(cli.status.includes('Sinal'));
 
-    const descInicial =
-      cli.descricaoProcedimento || cli.orcamentoPendente?.descricao || '';
+    const descInicial = cli.descricaoProcedimento || cli.orcamentoPendente?.descricao || '';
     setDescricaoTattoo(descInicial);
     setRegiaoTattoo(cli.regiaoCorpo || '');
 
@@ -170,17 +211,18 @@ export default function NovaSessao({
     );
   }, [produtos, buscaEstoque]);
 
-  const { totalItensSelecionados, custoMateriais } = useMemo(() => {
-    let totalItens = 0;
+  const { totalMateriaisSelecionados, custoMateriais } = useMemo(() => {
+    let totalLinhas = 0;
     let custo = 0;
     for (const [idStr, qtd] of Object.entries(materiaisSelecionados)) {
-      totalItens += qtd;
+      if (qtd <= 0) continue;
+      totalLinhas += 1;
       if (estudio === 'Baiersart') {
         const prod = produtosPorId.get(Number(idStr));
-        if (prod) custo += prod.custoUnitario * qtd;
+        if (prod) custo += calcularCustoMaterial(prod, qtd);
       }
     }
-    return { totalItensSelecionados: totalItens, custoMateriais: custo };
+    return { totalMateriaisSelecionados: totalLinhas, custoMateriais: custo };
   }, [materiaisSelecionados, estudio, produtosPorId]);
 
   const valorBrutoNum = parseFloat(valor) || 0;
@@ -197,14 +239,23 @@ export default function NovaSessao({
     : Math.max(0, valorBrutoNum - custoMateriais);
   const valorHoraReal = duracaoHoras > 0 ? lucroLiquido / duracaoHoras : 0;
 
-  const fotoRefCliente: string | undefined = (clienteSelecionado?.orcamentoPendente as any)?.fotoRef;
+  const fotoRefCliente: string | undefined = (clienteSelecionado?.orcamentoPendente as any)
+    ?.fotoRef;
 
   const alterarQtdMaterial = (produtoId: number, novaQtd: number) => {
+    const arredondado = Math.round(novaQtd * 100) / 100;
     setMateriaisSelecionados((prev) => {
       const atualizado = { ...prev };
-      if (novaQtd <= 0) delete atualizado[produtoId];
-      else atualizado[produtoId] = novaQtd;
+      if (arredondado <= 0) delete atualizado[produtoId];
+      else atualizado[produtoId] = arredondado;
       return atualizado;
+    });
+  };
+
+  const adicionarBatoqueTinta = (produtoId: number, ml: number) => {
+    setMateriaisSelecionados((prev) => {
+      const atual = prev[produtoId] || 0;
+      return { ...prev, [produtoId]: Math.round((atual + ml) * 100) / 100 };
     });
   };
 
@@ -212,7 +263,8 @@ export default function NovaSessao({
     setMateriaisSelecionados((prev) => {
       const atualizado = { ...prev };
       for (const item of kit.itens) {
-        atualizado[item.produtoId] = (atualizado[item.produtoId] || 0) + item.qtd;
+        atualizado[item.produtoId] =
+          Math.round(((atualizado[item.produtoId] || 0) + item.qtd) * 100) / 100;
       }
       return atualizado;
     });
@@ -254,7 +306,11 @@ export default function NovaSessao({
         : Object.entries(materiaisSelecionados)
             .map(([idStr, qtd]) => {
               const prod = produtosPorId.get(Number(idStr));
-              return prod ? `${qtd}x ${prod.nome} (Lote ${prod.lote})` : '';
+              if (!prod) return '';
+              if (prod.categoria === 'Tintas') {
+                return `${formatarMl(qtd)}mL ${prod.nome} (Lote ${prod.lote})`;
+              }
+              return `${qtd}x ${prod.nome} (Lote ${prod.lote})`;
             })
             .filter(Boolean)
             .join(' • ') || 'Sem baixa de material registrada';
@@ -302,7 +358,8 @@ export default function NovaSessao({
             <strong>Estúdio:</strong> {estudio}
           </p>
           <p>
-            <strong>Duração:</strong> {duracaoHoras}h (R$ {valorHoraReal.toFixed(2)}/hora)
+            <strong>Duração:</strong> {duracaoHoras === 0.5 ? '30m' : `${duracaoHoras}h`} (R${' '}
+            {valorHoraReal.toFixed(2)}/hora)
           </p>
           <p>
             <strong>Lucro Líquido:</strong>{' '}
@@ -310,7 +367,7 @@ export default function NovaSessao({
           </p>
           {estudio === 'Baiersart' && (
             <p>
-              <strong>Estoque:</strong> {totalItensSelecionados} item(ns) deduzido(s)
+              <strong>Estoque:</strong> {totalMateriaisSelecionados} material(is) deduzido(s)
               automaticamente
             </p>
           )}
@@ -365,9 +422,7 @@ export default function NovaSessao({
             <div className="space-y-4 animate-in fade-in">
               <div
                 className={`p-4 rounded-xl border-2 shadow-sm transition-all ${
-                  fichaPendente
-                    ? 'bg-red-50 border-red-300'
-                    : 'bg-white border-green-200'
+                  fichaPendente ? 'bg-red-50 border-red-300' : 'bg-white border-green-200'
                 }`}
               >
                 <div className="flex justify-between items-start gap-3">
@@ -463,7 +518,8 @@ export default function NovaSessao({
                           servico: dadosFicha.servico,
                           regiao_corpo: dadosFicha.regiaoCorpo || clienteSelecionado.regiaoCorpo,
                           descricao_procedimento:
-                            dadosFicha.descricaoProcedimento || clienteSelecionado.descricaoProcedimento,
+                            dadosFicha.descricaoProcedimento ||
+                            clienteSelecionado.descricaoProcedimento,
                           status: novoStatus,
                           alertas_saude: dadosFicha.alertasSaude || [],
                           respostas_resumo: dadosFicha.respostasResumo || [],
@@ -496,7 +552,8 @@ export default function NovaSessao({
                         servico: dadosFicha.servico,
                         regiaoCorpo: dadosFicha.regiaoCorpo || clienteSelecionado.regiaoCorpo,
                         descricaoProcedimento:
-                          dadosFicha.descricaoProcedimento || clienteSelecionado.descricaoProcedimento,
+                          dadosFicha.descricaoProcedimento ||
+                          clienteSelecionado.descricaoProcedimento,
                         status: novoStatus,
                         alertasSaude: dadosFicha.alertasSaude || [],
                         respostasResumo: dadosFicha.respostasResumo || [],
@@ -504,7 +561,9 @@ export default function NovaSessao({
                         assinaturaImg: dadosFicha.assinaturaImg
                       };
 
-                      setClientes((prev) => prev.map((c) => (c.id === atualizado.id ? atualizado : c)));
+                      setClientes((prev) =>
+                        prev.map((c) => (c.id === atualizado.id ? atualizado : c))
+                      );
                       setClienteSelecionado(atualizado);
                       setPreenchendoFichaExistente(false);
                       aviso('Ficha assinada! Sessão liberada para registro.', 'sucesso');
@@ -773,9 +832,9 @@ export default function NovaSessao({
             <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl shadow-sm space-y-4 animate-in slide-in-from-top-2">
               <div className="flex justify-between items-center flex-wrap gap-2">
                 <h4 className="font-bold text-blue-900">Baixa de Materiais da Bancada</h4>
-                {totalItensSelecionados > 0 && (
+                {totalMateriaisSelecionados > 0 && (
                   <span className="bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
-                    {totalItensSelecionados} item(ns) • Custo: R$ {custoMateriais.toFixed(2)}
+                    {totalMateriaisSelecionados} material(is) • Custo: R$ {custoMateriais.toFixed(2)}
                   </span>
                 )}
               </div>
@@ -806,8 +865,8 @@ export default function NovaSessao({
                 </div>
               )}
 
-              {totalItensSelecionados > 0 && (
-                <div className="bg-white border border-blue-200 rounded-xl p-3 space-y-2">
+              {totalMateriaisSelecionados > 0 && (
+                <div className="bg-white border border-blue-200 rounded-xl p-3 space-y-2.5">
                   <div className="flex justify-between items-center border-b border-gray-100 pb-1.5">
                     <span className="text-xs font-bold text-gray-700">
                       Itens selecionados nesta sessão:
@@ -823,31 +882,76 @@ export default function NovaSessao({
                   {Object.entries(materiaisSelecionados).map(([idStr, qtd]) => {
                     const prod = produtosPorId.get(Number(idStr));
                     if (!prod) return null;
+                    const ehTinta = prod.categoria === 'Tintas';
+                    const custoLinha = calcularCustoMaterial(prod, qtd);
+
                     return (
-                      <div key={prod.id} className="flex items-center justify-between text-sm py-1">
+                      <div
+                        key={prod.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm py-1.5 border-b last:border-0 border-gray-50"
+                      >
                         <div className="pr-2">
                           <p className="font-semibold text-gray-800 leading-tight">{prod.nome}</p>
                           <p className="text-[11px] text-gray-400">
-                            {prod.marca} • R$ {(prod.custoUnitario * qtd).toFixed(2)}
+                            {prod.marca} •{' '}
+                            {ehTinta ? (
+                              <strong className="text-indigo-700">{formatarMl(qtd)} mL</strong>
+                            ) : (
+                              `${qtd}x`
+                            )}{' '}
+                            • R$ {custoLinha.toFixed(2)}
                           </p>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => alterarQtdMaterial(prod.id, qtd - 1)}
-                            className="w-7 h-7 rounded bg-gray-100 font-bold text-gray-700 hover:bg-gray-200"
-                          >
-                            -
-                          </button>
-                          <span className="w-6 text-center font-bold text-blue-700">{qtd}</span>
-                          <button
-                            type="button"
-                            onClick={() => alterarQtdMaterial(prod.id, qtd + 1)}
-                            className="w-7 h-7 rounded bg-blue-100 font-bold text-blue-700 hover:bg-blue-200"
-                          >
-                            +
-                          </button>
-                        </div>
+
+                        {ehTinta ? (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {OPCOES_BATOQUE.map((b) => (
+                              <button
+                                key={b.sigla}
+                                type="button"
+                                onClick={() => adicionarBatoqueTinta(prod.id, b.ml)}
+                                title={`Adicionar batoque ${b.sigla} (${b.label})`}
+                                className="px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold hover:bg-indigo-600 hover:text-white transition-colors"
+                              >
+                                +{b.sigla}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => alterarQtdMaterial(prod.id, qtd - 0.5)}
+                              title="Reduzir 0,5 mL"
+                              className="px-2 py-1 rounded bg-gray-100 text-gray-700 text-[11px] font-bold hover:bg-gray-200"
+                            >
+                              -0,5
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => alterarQtdMaterial(prod.id, 0)}
+                              title="Remover tinta"
+                              className="px-2 py-1 rounded text-red-500 text-xs font-bold hover:bg-red-50"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => alterarQtdMaterial(prod.id, qtd - 1)}
+                              className="w-7 h-7 rounded bg-gray-100 font-bold text-gray-700 hover:bg-gray-200"
+                            >
+                              -
+                            </button>
+                            <span className="w-6 text-center font-bold text-blue-700">{qtd}</span>
+                            <button
+                              type="button"
+                              onClick={() => alterarQtdMaterial(prod.id, qtd + 1)}
+                              className="w-7 h-7 rounded bg-blue-100 font-bold text-blue-700 hover:bg-blue-200"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -894,19 +998,19 @@ export default function NovaSessao({
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-5 gap-2">
-              {[1, 2, 3, 4, 6].map((h) => (
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {OPCOES_DURACAO.map((op) => (
                 <button
-                  key={h}
+                  key={op.valor}
                   type="button"
-                  onClick={() => setDuracaoHoras(h)}
+                  onClick={() => setDuracaoHoras(op.valor)}
                   className={`py-2.5 rounded-xl font-bold text-sm border-2 transition-all ${
-                    duracaoHoras === h
+                    duracaoHoras === op.valor
                       ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
                       : 'border-gray-200 bg-white text-gray-600 hover:border-indigo-300'
                   }`}
                 >
-                  {h}h
+                  {op.label}
                 </button>
               ))}
             </div>
@@ -1158,6 +1262,7 @@ export default function NovaSessao({
         </div>
       )}
 
+      {/* MODAL SELEÇÃO DE MATERIAIS (COM BATOQUES P/M/G/GG PARA TINTAS) */}
       {modalEstoqueAberto && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh] animate-in zoom-in-95">
@@ -1167,7 +1272,7 @@ export default function NovaSessao({
                   Selecionar Materiais do Estoque
                 </h3>
                 <p className="text-xs text-blue-700">
-                  Adicione os itens que foram utilizados na bancada
+                  Para tintas, toque no tamanho do batoque (P, M, G ou GG)
                 </p>
               </div>
               <button
@@ -1192,6 +1297,64 @@ export default function NovaSessao({
             <div className="p-4 overflow-y-auto divide-y divide-gray-100 space-y-1">
               {estoqueFiltradoModal.map((item) => {
                 const qtdEscolhida = materiaisSelecionados[item.id] || 0;
+                const ehTinta = item.categoria === 'Tintas';
+
+                if (ehTinta) {
+                  const vol = obterVolumeTinta(item);
+                  const mlRest =
+                    item.quantidade === 0 ? 0 : item.mlRestante ?? vol;
+
+                  return (
+                    <div key={item.id} className="py-3 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-sm text-gray-800">{item.nome}</p>
+                          <p className="text-xs text-gray-500">
+                            {item.marca} • Frasco aberto:{' '}
+                            <strong
+                              className={mlRest <= 5 ? 'text-red-600' : 'text-emerald-700'}
+                            >
+                              {formatarMl(mlRest)}mL
+                            </strong>{' '}
+                            ({item.quantidade} {item.medida})
+                          </p>
+                        </div>
+                        {qtdEscolhida > 0 && (
+                          <span className="inline-flex items-center gap-1.5 bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full shrink-0">
+                            {formatarMl(qtdEscolhida)} mL
+                            <button
+                              type="button"
+                              onClick={() => alterarQtdMaterial(item.id, 0)}
+                              className="text-indigo-500 hover:text-red-600 ml-0.5"
+                              title="Zerar tinta"
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {OPCOES_BATOQUE.map((b) => (
+                          <button
+                            key={b.sigla}
+                            type="button"
+                            onClick={() => adicionarBatoqueTinta(item.id, b.ml)}
+                            className="py-2 px-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-indigo-800 transition-colors text-center"
+                          >
+                            <span className="block text-xs font-extrabold leading-tight">
+                              +{b.sigla}
+                            </span>
+                            <span className="block text-[10px] opacity-80 leading-tight">
+                              {b.label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div key={item.id} className="py-3 flex items-center justify-between gap-3">
                     <div>
@@ -1243,7 +1406,7 @@ export default function NovaSessao({
                 onClick={() => setModalEstoqueAberto(false)}
                 className="w-full bg-blue-600 text-white font-bold py-3.5 rounded-xl hover:bg-blue-700 shadow-md"
               >
-                Confirmar Materiais ({totalItensSelecionados} selecionados)
+                Confirmar Materiais ({totalMateriaisSelecionados} selecionados)
               </button>
             </div>
           </div>
