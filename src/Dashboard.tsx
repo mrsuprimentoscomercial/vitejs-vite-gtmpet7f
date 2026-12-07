@@ -5,7 +5,15 @@ import type { ClientePerfil, Produto } from './types';
 
 interface DashboardProps {
   clientes: ClientePerfil[];
+  setClientes?: React.Dispatch<React.SetStateAction<ClientePerfil[]>>;
   produtos: Produto[];
+  rascunhoAgendamento?: {
+    cliente: string;
+    telefone: string;
+    titulo: string;
+    estudio: 'Baiersart' | 'Red Fox';
+  } | null;
+  onLimparRascunhoAgendamento?: () => void;
   irParaSessao?: (dados?: {
     nome: string;
     estudio?: 'Baiersart' | 'Red Fox';
@@ -53,6 +61,13 @@ const toLocalISO = (d: Date) => {
   const mes = String(d.getMonth() + 1).padStart(2, '0');
   const dia = String(d.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+};
+
+const formatarTelefoneExibicao = (fone: string) => {
+  const nums = (fone || '').replace(/\D/g, '');
+  if (nums.length === 11) return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
+  if (nums.length === 10) return `(${nums.slice(0, 2)}) ${nums.slice(2, 6)}-${nums.slice(6)}`;
+  return fone;
 };
 
 const parseDataSessao = (dataStr: string): Date | null => {
@@ -264,7 +279,10 @@ const Icone = ({
 
 export default function Dashboard({
   clientes,
+  setClientes,
   produtos,
+  rascunhoAgendamento,
+  onLimparRascunhoAgendamento,
   irParaSessao,
   irParaClientes,
 }: DashboardProps) {
@@ -323,6 +341,7 @@ export default function Dashboard({
   };
 
   const [novoCliente, setNovoCliente] = useState('');
+  const [novoTelefone, setNovoTelefone] = useState('');
   const [novoTitulo, setNovoTitulo] = useState('');
   const [novoEstudio, setNovoEstudio] = useState<'Baiersart' | 'Red Fox'>(
     'Baiersart'
@@ -335,6 +354,18 @@ export default function Dashboard({
   const [lemb24h, setLemb24h] = useState(true);
   const [lemb12h, setLemb12h] = useState(true);
   const [lemb6h, setLemb6h] = useState(false);
+
+  // Abre automaticamente o pop-up quando vem do botão "Aprovar e Agendar" no Orçamento Rápido
+  useEffect(() => {
+    if (!rascunhoAgendamento) return;
+    setNovoCliente(rascunhoAgendamento.cliente);
+    setNovoTelefone(rascunhoAgendamento.telefone || '');
+    setNovoTitulo(rascunhoAgendamento.titulo || '');
+    setNovoEstudio(rascunhoAgendamento.estudio || 'Baiersart');
+    setNovaData(diaSelecionado !== 'todos' ? diaSelecionado : hojeISO);
+    setModalNovoAgendamento(true);
+    onLimparRascunhoAgendamento?.();
+  }, [rascunhoAgendamento, diaSelecionado, hojeISO, onLimparRascunhoAgendamento]);
 
   useEffect(() => {
     let ativo = true;
@@ -356,6 +387,33 @@ export default function Dashboard({
       ativo = false;
     };
   }, []);
+
+  const clienteVinculadoModal = useMemo(() => {
+    const termo = novoCliente.trim().toLowerCase();
+    if (!termo) return null;
+    return clientes.find((c) => c.nome.trim().toLowerCase() === termo) || null;
+  }, [clientes, novoCliente]);
+
+  const abrirModalNovoAgendamento = (dataAlvo?: string) => {
+    const dataEscolhida =
+      dataAlvo || (diaSelecionado !== 'todos' ? diaSelecionado : hojeISO);
+    setNovoCliente('');
+    setNovoTelefone('');
+    setNovoTitulo('');
+    setNovaData(dataEscolhida);
+    setAdicionarNoGoogle(false);
+    setModalNovoAgendamento(true);
+  };
+
+  const aoMudarNomeClienteAgenda = (valor: string) => {
+    setNovoCliente(valor);
+    const termo = valor.trim().toLowerCase();
+    if (!termo) return;
+    const existente = clientes.find((c) => c.nome.trim().toLowerCase() === termo);
+    if (existente && existente.telefone && existente.telefone !== '-') {
+      setNovoTelefone(existente.telefone);
+    }
+  };
 
   const formatarEtiquetaData = (dataISO: string) => {
     if (dataISO === hojeISO) return 'HOJE';
@@ -553,7 +611,11 @@ export default function Dashboard({
 
   const salvarAgendamento = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!novoCliente.trim() || !novoTitulo.trim()) {
+    const nomeLimpo = novoCliente.trim();
+    const foneLimpo = novoTelefone.trim();
+    const tituloLimpo = novoTitulo.trim();
+
+    if (!nomeLimpo || !tituloLimpo) {
       aviso('Preencha o nome do cliente e o procedimento.', 'aviso');
       return;
     }
@@ -564,8 +626,8 @@ export default function Dashboard({
     const { data, error } = await supabase
       .from('agendamentos')
       .insert({
-        titulo: novoTitulo.trim(),
-        cliente: novoCliente.trim(),
+        titulo: tituloLimpo,
+        cliente: nomeLimpo,
         estudio: novoEstudio,
         data: novaData,
         hora_inicio: novaHoraInicio,
@@ -575,15 +637,99 @@ export default function Dashboard({
       .select()
       .single();
 
-    setSalvandoAgenda(false);
-
     if (error || !data) {
+      setSalvandoAgenda(false);
       aviso(
         `Erro ao salvar agendamento: ${error?.message || 'Tente novamente.'}`,
         'erro'
       );
       return;
     }
+
+    // Vincula ou cria o cadastro do cliente automaticamente na tabela clientes
+    if (clienteVinculadoModal) {
+      const foneAtualizado = foneLimpo || clienteVinculadoModal.telefone;
+      const mudouFone = Boolean(
+        foneLimpo && foneLimpo !== clienteVinculadoModal.telefone
+      );
+      const novoStatusLead =
+        clienteVinculadoModal.tipo === 'novo' &&
+        clienteVinculadoModal.status === 'Orçamento Aberto'
+          ? 'Agendado'
+          : clienteVinculadoModal.status;
+
+      if (mudouFone || novoStatusLead !== clienteVinculadoModal.status) {
+        await supabase
+          .from('clientes')
+          .update({
+            telefone: foneAtualizado,
+            status: novoStatusLead,
+          })
+          .eq('id', clienteVinculadoModal.id);
+
+        setClientes?.((prev) =>
+          prev.map((c) =>
+            c.id === clienteVinculadoModal.id
+              ? { ...c, telefone: foneAtualizado, status: novoStatusLead }
+              : c
+          )
+        );
+      }
+    } else {
+      const { data: cliCriado } = await supabase
+        .from('clientes')
+        .insert({
+          nome: nomeLimpo,
+          cpf: '-',
+          nascimento: '-',
+          tipo_sanguineo: 'Não informado',
+          instagram: '-',
+          telefone: foneLimpo || '-',
+          email: '-',
+          cidade: 'Curitiba/PR',
+          servico: 'Tatuagem',
+          descricao_procedimento: tituloLimpo,
+          status: 'Agendado',
+          tipo: 'novo',
+          alertas_saude: [],
+          respostas_resumo: [],
+          assinatura_tipo: 'Pendente de preenchimento',
+        })
+        .select()
+        .single();
+
+      if (cliCriado && setClientes) {
+        const novoPerfil: ClientePerfil = {
+          id: cliCriado.id,
+          nome: cliCriado.nome,
+          cpf: cliCriado.cpf || '-',
+          rg: '',
+          nascimento: cliCriado.nascimento || '-',
+          sexo: '',
+          tipoSanguineo: cliCriado.tipo_sanguineo || 'Não informado',
+          comoConheceu: '',
+          instagram: '',
+          telefone: cliCriado.telefone || '',
+          email: '',
+          cep: '',
+          endereco: '',
+          bairro: '',
+          cidade: cliCriado.cidade || 'Curitiba/PR',
+          servico: cliCriado.servico || 'Tatuagem',
+          regiaoCorpo: '',
+          descricaoProcedimento: cliCriado.descricao_procedimento || '',
+          status: cliCriado.status || 'Agendado',
+          tipo: 'novo',
+          alertasSaude: [],
+          respostasResumo: [],
+          assinaturaTipo: 'Pendente de preenchimento',
+          sessoes: [],
+        };
+        setClientes((prev) => [novoPerfil, ...prev]);
+      }
+    }
+
+    setSalvandoAgenda(false);
 
     const item = mapAgendamento({
       ...data,
@@ -600,10 +746,11 @@ export default function Dashboard({
     if (adicionarNoGoogle) enviarParaGoogleAgenda(item);
 
     setNovoCliente('');
+    setNovoTelefone('');
     setNovoTitulo('');
     setAdicionarNoGoogle(false);
     setModalNovoAgendamento(false);
-    aviso('Horário agendado com sucesso!', 'sucesso');
+    aviso('Horário agendado e cliente vinculado com sucesso!', 'sucesso');
   };
 
   const removerAgendamento = (id: number) => {
@@ -639,11 +786,11 @@ export default function Dashboard({
               <span>Agenda do Estúdio</span>
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              Toque em um horário para abrir ações com o cliente
+              Toque em um horário para ações ou em um dia livre para agendar
             </p>
           </div>
           <button
-            onClick={() => setModalNovoAgendamento(true)}
+            onClick={() => abrirModalNovoAgendamento()}
             className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-blue-700 shadow-xs transition-transform active:scale-95 shrink-0"
           >
             + Agendar Novo
@@ -674,7 +821,17 @@ export default function Dashboard({
               return (
                 <button
                   key={dia.iso}
-                  onClick={() => setDiaSelecionado(dia.iso)}
+                  onClick={() => {
+                    setDiaSelecionado(dia.iso);
+                    if (!temAlgum) {
+                      abrirModalNovoAgendamento(dia.iso);
+                    }
+                  }}
+                  title={
+                    temAlgum
+                      ? 'Ver horários desta data'
+                      : 'Dia livre — toque para agendar'
+                  }
                   className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-between border-2 transition-all ${
                     isSelecionado
                       ? 'border-blue-600 bg-blue-50/80 text-blue-700 shadow-xs'
@@ -720,8 +877,21 @@ export default function Dashboard({
               Carregando agenda...
             </div>
           ) : agendamentosExibidos.length === 0 ? (
-            <div className="p-8 text-center text-gray-400 text-sm">
-              Nenhum horário marcado para esta data.
+            <div className="p-8 text-center space-y-3">
+              <p className="text-gray-400 text-sm">
+                Nenhum horário marcado para esta data.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  abrirModalNovoAgendamento(
+                    diaSelecionado !== 'todos' ? diaSelecionado : hojeISO
+                  )
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-2 rounded-lg transition-colors"
+              >
+                + Agendar neste dia
+              </button>
             </div>
           ) : (
             agendamentosExibidos.map((ag) => {
@@ -1327,6 +1497,12 @@ export default function Dashboard({
             !cliAgendamento ||
             cliAgendamento.respostasResumo.length === 0 ||
             cliAgendamento.assinaturaTipo === 'Pendente de preenchimento';
+          const ehRedFox = agendamentoAtivo.estudio === 'Red Fox';
+          const exigirFicha = fichaPendente && !ehRedFox;
+          const foneVinculado =
+            cliAgendamento?.telefone && cliAgendamento.telefone !== '-'
+              ? formatarTelefoneExibicao(cliAgendamento.telefone)
+              : '';
 
           return (
             <div
@@ -1353,16 +1529,22 @@ export default function Dashboard({
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                          fichaPendente
-                            ? 'bg-red-100 text-red-700 border border-red-200'
-                            : 'bg-green-100 text-green-700 border border-green-200'
+                          !fichaPendente
+                            ? 'bg-green-100 text-green-700 border border-green-200'
+                            : ehRedFox
+                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                            : 'bg-red-100 text-red-700 border border-red-200'
                         }`}
                       >
                         <Icone
-                          tipo={fichaPendente ? 'alerta' : 'checkCirculo'}
+                          tipo={!fichaPendente || ehRedFox ? 'checkCirculo' : 'alerta'}
                           className="w-3 h-3"
                         />
-                        {fichaPendente ? 'Ficha Pendente' : 'Anamnese OK'}
+                        {!fichaPendente
+                          ? 'Anamnese OK'
+                          : ehRedFox
+                          ? 'Ficha Red Fox (Liberado)'
+                          : 'Ficha Pendente'}
                       </span>
                     </div>
                     <h3 className="font-bold text-gray-900 text-xl mt-2">
@@ -1371,6 +1553,11 @@ export default function Dashboard({
                     <p className="text-sm text-gray-500">
                       {agendamentoAtivo.titulo}
                     </p>
+                    {foneVinculado && (
+                      <p className="text-xs font-medium text-gray-500 mt-1">
+                        WhatsApp: <strong className="text-gray-700">{foneVinculado}</strong>
+                      </p>
+                    )}
                   </div>
                   <button
                     onClick={() => setAgendamentoAtivo(null)}
@@ -1381,7 +1568,7 @@ export default function Dashboard({
                 </div>
 
                 <div className="p-5 space-y-2.5">
-                  {fichaPendente ? (
+                  {exigirFicha ? (
                     <>
                       <button
                         onClick={() => {
@@ -1435,7 +1622,11 @@ export default function Dashboard({
                         className="w-full py-3.5 px-4 bg-gray-100 text-gray-800 font-bold rounded-xl hover:bg-gray-200 flex items-center justify-center gap-2 transition-colors"
                       >
                         <Icone tipo="usuario" className="w-4 h-4" />
-                        <span>Abrir Ficha / Anamnese do Cliente</span>
+                        <span>
+                          {fichaPendente && ehRedFox
+                            ? 'Abrir Cadastro do Cliente (Ficha Opcional)'
+                            : 'Abrir Ficha / Anamnese do Cliente'}
+                        </span>
                       </button>
                     </>
                   )}
@@ -1496,7 +1687,7 @@ export default function Dashboard({
                   list="lista-clientes-agenda"
                   required
                   value={novoCliente}
-                  onChange={(e) => setNovoCliente(e.target.value)}
+                  onChange={(e) => aoMudarNomeClienteAgenda(e.target.value)}
                   placeholder="Digite ou selecione um cliente..."
                   className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
                 />
@@ -1505,6 +1696,33 @@ export default function Dashboard({
                     <option key={c.id} value={c.nome} />
                   ))}
                 </datalist>
+
+                {novoCliente.trim() && (
+                  <p
+                    className={`text-[11px] font-semibold mt-1.5 ${
+                      clienteVinculadoModal
+                        ? 'text-emerald-700'
+                        : 'text-blue-600'
+                    }`}
+                  >
+                    {clienteVinculadoModal
+                      ? `✓ Cliente encontrado na carteira (${clienteVinculadoModal.status})`
+                      : '+ Novo cliente: será salvo automaticamente em Clientes'}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Telefone / WhatsApp do Cliente
+                </label>
+                <input
+                  type="tel"
+                  value={novoTelefone}
+                  onChange={(e) => setNovoTelefone(e.target.value)}
+                  placeholder="Ex: (41) 99999-0000"
+                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
               </div>
 
               <div>
