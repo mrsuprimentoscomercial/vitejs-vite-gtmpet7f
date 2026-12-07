@@ -1394,16 +1394,18 @@ export default function Clientes({
                   <span>Ficha de Anamnese</span>
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    disabled={importandoPdf}
-                    onClick={() => abrirSeletorImportarPdf('existente')}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50"
-                    title="Importar ficha em PDF para este cliente"
-                  >
-                    <Icone tipo="importar" className="w-3.5 h-3.5" />
-                    <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
-                  </button>
+                {!fichaAtivaPendente && (
+  <button
+    type="button"
+    disabled={importandoPdf}
+    onClick={() => abrirSeletorImportarPdf('existente')}
+    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+    title="Importar ficha em PDF para este cliente"
+  >
+    <Icone tipo="importar" className="w-3.5 h-3.5" />
+    <span>{importandoPdf ? 'Lendo PDF...' : 'Importar Ficha'}</span>
+  </button>
+)}
 
                   <span
                     className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${
