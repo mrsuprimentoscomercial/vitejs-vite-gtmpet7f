@@ -17,9 +17,53 @@ export interface VersaoSistema {
 // SEMPRE QUE LANÇAR UMA ATUALIZAÇÃO NOVA, ADICIONE UM NOVO BLOCO NO TOPO DESTA LISTA:
 export const HISTORICO_VERSOES: VersaoSistema[] = [
   {
+    versao: 'v1.3.0',
+    dataHora: '07/12/2026 15:40',
+    destaque: true,
+    itens: [
+      {
+        id: 'v130-1',
+        titulo: 'Meus Clientes > Importar Ficha de Anamnese em PDF',
+        resumo:
+          'Novo botão "Importar Ficha" na tela de Clientes e dentro do perfil para ler PDFs de anamnese e preencher a ficha virtual automaticamente.',
+        detalhes:
+          'A leitura é feita localmente no navegador sem gastar espaço do Supabase. Dados pessoais, perguntas de saúde e um recorte leve da assinatura entram preenchidos para você apenas conferir e salvar.'
+      },
+      {
+        id: 'v130-2',
+        titulo: 'Meus Clientes > Marco de 20 Dias e Lembrete de Retoque',
+        resumo:
+          'A barra de cicatrização agora conta com a marcação de 20 dias e exibe um botão rápido de WhatsApp para lembrar o cliente antes do fim do prazo de 30 dias.',
+        detalhes:
+          'Entre o 20º e o 30º dia após a sessão, aparece o aviso de quantos dias restam junto ao botão "Lembrar Retoque", que já abre o WhatsApp com a mensagem pronta para agendar.'
+      },
+      {
+        id: 'v130-3',
+        titulo: 'Registrar Trabalho > Tempo de Sessão de 30 Minutos (30m)',
+        resumo:
+          'Adicionada a opção de 30m na etapa de Finalização para registrar flashes e trabalhos rápidos com cálculo exato de rendimento por hora.'
+      },
+      {
+        id: 'v130-4',
+        titulo: 'Gestão de Estoque > Calculadora de Custo por Pacote e Edição Unificada',
+        resumo:
+          'Informe a quantidade e o valor total pago no pacote para o custo unitário ser calculado sozinho — e use a mesma tela limpa para cadastrar ou editar produtos.',
+        detalhes:
+          'Por exemplo: digitando 10 unidades e R$ 18,65 no pacote, o sistema calcula R$ 1,87 por unidade automaticamente. Ao clicar em Admin/Editar em um produto, a mesma tela abre já preenchida.'
+      },
+      {
+        id: 'v130-5',
+        titulo: 'Estoque e Bancada > Tintas por mL, Batoques (P/M/G/GG) e Bateria',
+        resumo:
+          'As tintas agora são descontadas por mL de acordo com o batoque usado na sessão, com marcador estilo bateria ao lado do nome no catálogo.',
+        detalhes:
+          'Na bancada, escolha P (0,5 mL), M (1 mL), G (2 mL) ou GG (4 mL) com custo calculado proporcionalmente por mL. A bateria muda de verde para amarelo e vermelho (até 5 mL) e vira o próximo frasco automaticamente ao zerar.'
+      }
+    ]
+  },
+  {
     versao: 'v1.2.0',
     dataHora: '07/12/2026 11:00',
-    destaque: true,
     itens: [
       {
         id: 'v120-1',
@@ -227,20 +271,12 @@ export default function ModalNovidades({
                         >
                           Versão: {v.versao}
                         </p>
-                        <p
-                          className={`text-[10px] mt-0.5 ${
-                            selecionada ? 'text-gray-400' : 'text-gray-400'
-                          }`}
-                        >
-                          {v.dataHora}
-                        </p>
+                        <p className="text-[10px] mt-0.5 text-gray-400">{v.dataHora}</p>
                       </div>
                     </div>
 
                     <svg
-                      className={`w-4 h-4 shrink-0 ${
-                        selecionada ? 'text-gray-300' : 'text-gray-300'
-                      }`}
+                      className="w-4 h-4 shrink-0 text-gray-300"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
