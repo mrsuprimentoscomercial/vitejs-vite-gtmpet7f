@@ -465,7 +465,7 @@ export default function NovaSessao({
             <span className="bg-blue-600 text-white w-5 h-5 rounded-full flex items-center justify-center text-xs">
               1
             </span>
-            A Chegada (Cliente)
+            Cliente
           </h3>
 
           {clienteSelecionado ? (
