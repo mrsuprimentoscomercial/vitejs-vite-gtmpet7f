@@ -1,5 +1,5 @@
 import FormOrcamentoPublico from './FormOrcamentoPublico';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import Login from './Login';
@@ -10,12 +10,23 @@ import Estoque from './Estoque';
 import Financas from './Financas';
 import OrcamentoRapido from './OrcamentoRapido';
 import ModalNovidades, { VERSAO_ATUAL_SISTEMA } from './ModalNovidades';
+import ModalConfiguracoes, { type AbaModalConfig } from './ModalConfiguracoes';
+import {
+  PERFIL_PADRAO,
+  mapPerfilUsuario,
+  obterTemaCor,
+  type PerfilUsuario,
+} from './configUsuario';
 import type { ClientePerfil, Produto, SessaoHistorico } from './types';
 
 type Aba = 'dashboard' | 'clientes' | 'sessao' | 'estoque' | 'financas' | 'orcamento';
+
+type ClienteComUser = ClientePerfil & { userId?: string };
+type ProdutoComUser = Produto & { userId?: string };
+
 type ClienteFoco = {
   nome: string;
-  estudio?: 'Baiersart' | 'Red Fox';
+  estudio?: string;
   descricao?: string;
 };
 
@@ -23,7 +34,7 @@ type RascunhoAgendamento = {
   cliente: string;
   telefone: string;
   titulo: string;
-  estudio: 'Baiersart' | 'Red Fox';
+  estudio: string;
 };
 
 type RegistroLeituraVersao = {
@@ -36,15 +47,6 @@ const JANELA_AVISO_TRES_DIAS_MS = 3 * 24 * 60 * 60 * 1000;
 const FOTO_PRODUTO_PADRAO =
   'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
 
-const TITULOS_ABA: Record<Aba, string> = {
-  dashboard: 'BaiersArt Studio',
-  clientes: 'Meus Clientes',
-  sessao: 'Registrar Trabalho',
-  estoque: 'Gestão de Estoque',
-  financas: 'Meu Dinheiro',
-  orcamento: 'Orçamento Rápido'
-};
-
 const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: string }) => {
   const props = {
     className,
@@ -53,7 +55,7 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
     stroke: 'currentColor',
     strokeWidth: 2,
     strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const
+    strokeLinejoin: 'round' as const,
   };
 
   switch (tipo) {
@@ -110,11 +112,11 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
       );
-    case 'usuario':
+    case 'config':
       return (
         <svg {...props}>
-          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       );
     case 'chave':
@@ -122,6 +124,18 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
         <svg {...props}>
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
           <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+      );
+    case 'mensagem':
+      return (
+        <svg {...props}>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      );
+    case 'escudo':
+      return (
+        <svg {...props}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
         </svg>
       );
     case 'sair':
@@ -175,7 +189,7 @@ const calcularBaixaTinta = (prod: Produto, mlGasto: number) => {
   return { novaQtd, novoMlRestante, volume };
 };
 
-const mapProduto = (p: any): Produto => {
+const mapProduto = (p: any): ProdutoComUser => {
   const ehTinta = (p.categoria || '') === 'Tintas';
   const volumeFrascoMl = ehTinta
     ? Number(p.volume_frasco_ml) > 0
@@ -192,6 +206,7 @@ const mapProduto = (p: any): Produto => {
 
   return {
     id: p.id,
+    userId: p.user_id,
     nome: p.nome,
     marca: p.marca || '',
     categoria: p.categoria || 'Diversos',
@@ -203,7 +218,7 @@ const mapProduto = (p: any): Produto => {
     lote: p.lote || '-',
     validade: p.validade || '-',
     volumeFrascoMl,
-    mlRestante
+    mlRestante,
   };
 };
 
@@ -220,11 +235,12 @@ const mapSessao = (s: any): SessaoHistorico => ({
   custoMateriais: Number(s.custo_materiais) || 0,
   lucroLiquido: Number(s.lucro_liquido) || 0,
   foto: s.foto || '',
-  materiais: s.materiais || ''
+  materiais: s.materiais || '',
 });
 
-const mapCliente = (c: any): ClientePerfil => ({
+const mapCliente = (c: any): ClienteComUser => ({
   id: c.id,
+  userId: c.user_id,
   nome: c.nome,
   cpf: c.cpf || '-',
   rg: c.rg || '',
@@ -249,7 +265,7 @@ const mapCliente = (c: any): ClientePerfil => ({
   respostasResumo: c.respostas_resumo || [],
   assinaturaTipo: c.assinatura_tipo || 'Pendente de preenchimento',
   assinaturaImg: c.assinatura_img || undefined,
-  sessoes: (c.sessoes || []).map(mapSessao)
+  sessoes: (c.sessoes || []).map(mapSessao),
 });
 
 const gerarIniciaisConta = (nome: string, siglaSalva?: string) => {
@@ -269,39 +285,50 @@ export default function App() {
   const [origemRetorno, setOrigemRetorno] = useState<'financas' | null>(null);
   const [sessaoAuth, setSessaoAuth] = useState<any>(null);
   const [verificandoAuth, setVerificandoAuth] = useState(true);
-  const [userRole, setUserRole] = useState<'admin' | 'usuario'>('usuario');
   const [abaAtiva, setAbaAtiva] = useState<Aba>('dashboard');
   const [carregando, setCarregando] = useState(true);
   const [clienteFoco, setClienteFoco] = useState<ClienteFoco | null>(null);
   const [rascunhoAgendamento, setRascunhoAgendamento] = useState<RascunhoAgendamento | null>(null);
-  const [produtos, setProdutos] = useState<Produto[]>([]);
-  const [clientes, setClientes] = useState<ClientePerfil[]>([]);
+  const [produtos, setProdutos] = useState<ProdutoComUser[]>([]);
+  const [clientes, setClientes] = useState<ClienteComUser[]>([]);
+
+  // Perfil completo do usuário logado + lista global (quando Admin)
+  const [perfilUsuario, setPerfilUsuario] = useState<PerfilUsuario>({
+    id: '',
+    email: '',
+    ...PERFIL_PADRAO,
+  });
+  const [todosPerfis, setTodosPerfis] = useState<PerfilUsuario[]>([]);
+  const [usuarioFiltroId, setUsuarioFiltroId] = useState<string>('todos');
 
   // Estados do Modal de Novidades / Informativos
   const [modalNovidadesAberto, setModalNovidadesAberto] = useState(false);
   const [versaoJaConfirmada, setVersaoJaConfirmada] = useState(false);
   const [temNovidadePendente, setTemNovidadePendente] = useState(false);
 
-  // Estados do Menu de Conta estilo Google (Avatar BA)
+  // Estados do Menu da Conta e Modal de Configurações
   const [menuContaAberto, setMenuContaAberto] = useState(false);
-  const [modalPerfilAberto, setModalPerfilAberto] = useState(false);
-  const [modalSenhaAberto, setModalSenhaAberto] = useState(false);
-  const [nomePerfilInput, setNomePerfilInput] = useState('');
-  const [siglaPerfilInput, setSiglaPerfilInput] = useState('');
-  const [novaSenhaInput, setNovaSenhaInput] = useState('');
-  const [confirmarSenhaInput, setConfirmarSenhaInput] = useState('');
-  const [salvandoConta, setSalvandoConta] = useState(false);
+  const [modalConfigAberto, setModalConfigAberto] = useState(false);
+  const [abaModalConfig, setAbaModalConfig] = useState<AbaModalConfig>('perfil');
+  const [onboardingObrigatorio, setOnboardingObrigatorio] = useState(false);
   const menuContaRef = useRef<HTMLDivElement>(null);
 
-  const isAdmin = userRole === 'admin';
-  const userId = sessaoAuth?.user?.id;
+  const userId: string = sessaoAuth?.user?.id || '';
   const emailUsuario: string = sessaoAuth?.user?.email || '';
-  const nomeUsuario: string =
+  const isAdmin = perfilUsuario.role === 'admin';
+
+  const nomeExibicaoTopo =
+    perfilUsuario.nomeExibicao ||
     sessaoAuth?.user?.user_metadata?.nome ||
-    sessaoAuth?.user?.user_metadata?.full_name ||
-    '';
-  const siglaSalva: string = sessaoAuth?.user?.user_metadata?.sigla || '';
-  const siglaAvatar = gerarIniciaisConta(nomeUsuario, siglaSalva);
+    'BaiersArt Studio';
+
+  const siglaAvatar = gerarIniciaisConta(
+    nomeExibicaoTopo,
+    perfilUsuario.sigla || sessaoAuth?.user?.user_metadata?.sigla
+  );
+
+  const temaEstudio1 = obterTemaCor(perfilUsuario.estudio1Cor);
+  const temaEstudio2 = obterTemaCor(perfilUsuario.estudio2Cor);
 
   useEffect(() => {
     supabase.auth
@@ -311,10 +338,12 @@ export default function App() {
       .finally(() => setVerificandoAuth(false));
 
     const {
-      data: { subscription }
+      data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         sessionStorage.clear();
+        setUsuarioFiltroId('todos');
+        setTodosPerfis([]);
       }
       setSessaoAuth(session);
     });
@@ -334,7 +363,7 @@ export default function App() {
     return () => document.removeEventListener('mousedown', aoClicarFora);
   }, [menuContaAberto]);
 
-  // Verifica se deve exibir o pop-up de Novidades (janela de 3 dias + confirmação)
+  // Verifica aviso de Novidades (3 dias + confirmação)
   useEffect(() => {
     if (!userId) return;
 
@@ -343,7 +372,7 @@ export default function App() {
 
     let registro: RegistroLeituraVersao = {
       primeiroAcesso: Date.now(),
-      confirmado: false
+      confirmado: false,
     };
 
     try {
@@ -354,7 +383,7 @@ export default function App() {
         localStorage.setItem(chaveStorage, JSON.stringify(registro));
       }
     } catch {
-      // Caso o navegador bloqueie storage, segue com o padrão em memória
+      // Ignora erro de storage
     }
 
     const dentroDosTresDias =
@@ -365,10 +394,10 @@ export default function App() {
     setVersaoJaConfirmada(registro.confirmado);
     setTemNovidadePendente(pendente);
 
-    if (pendente && !adiadoNestaSessao) {
+    if (pendente && !adiadoNestaSessao && !onboardingObrigatorio) {
       setModalNovidadesAberto(true);
     }
-  }, [userId]);
+  }, [userId, onboardingObrigatorio]);
 
   const confirmarLeituraNovidades = () => {
     if (userId) {
@@ -384,7 +413,7 @@ export default function App() {
           JSON.stringify({ primeiroAcesso, confirmado: true })
         );
       } catch {
-        // Ignora erro de escrita no storage
+        // Ignora erro de storage
       }
     }
     setVersaoJaConfirmada(true);
@@ -401,68 +430,20 @@ export default function App() {
     setModalNovidadesAberto(false);
   };
 
-  const abrirModalPerfil = () => {
+  const abrirModalConfig = (aba: AbaModalConfig) => {
     setMenuContaAberto(false);
-    setNomePerfilInput(nomeUsuario);
-    setSiglaPerfilInput(siglaSalva);
-    setModalPerfilAberto(true);
+    setAbaModalConfig(aba);
+    setModalConfigAberto(true);
   };
 
-  const salvarOpcoesPessoais = async () => {
-    setSalvandoConta(true);
-    const nomeLimpo = nomePerfilInput.trim();
-    const siglaLimpa = siglaPerfilInput.trim().toUpperCase().slice(0, 2);
-
-    const { data, error } = await supabase.auth.updateUser({
-      data: {
-        nome: nomeLimpo,
-        sigla: siglaLimpa
-      }
-    });
-    setSalvandoConta(false);
-
-    if (error) {
-      aviso(`Erro ao atualizar dados: ${error.message}`, 'erro');
-      return;
-    }
-
-    if (data?.user) {
-      setSessaoAuth((prev: any) => (prev ? { ...prev, user: data.user } : prev));
-    }
-    setModalPerfilAberto(false);
-    aviso('Opções pessoais atualizadas!', 'sucesso');
-  };
-
-  const abrirModalSenha = () => {
-    setMenuContaAberto(false);
-    setNovaSenhaInput('');
-    setConfirmarSenhaInput('');
-    setModalSenhaAberto(true);
-  };
-
-  const salvarNovaSenha = async () => {
-    if (novaSenhaInput.length < 6) {
-      aviso('A nova senha precisa ter pelo menos 6 caracteres.', 'aviso');
-      return;
-    }
-    if (novaSenhaInput !== confirmarSenhaInput) {
-      aviso('As senhas digitadas não conferem.', 'aviso');
-      return;
-    }
-
-    setSalvandoConta(true);
-    const { error } = await supabase.auth.updateUser({ password: novaSenhaInput });
-    setSalvandoConta(false);
-
-    if (error) {
-      aviso(`Não foi possível alterar a senha: ${error.message}`, 'erro');
-      return;
-    }
-
-    setNovaSenhaInput('');
-    setConfirmarSenhaInput('');
-    setModalSenhaAberto(false);
-    aviso('Senha alterada com sucesso!', 'sucesso');
+  const aoAtualizarPerfil = (novoPerfil: PerfilUsuario) => {
+    setPerfilUsuario(novoPerfil);
+    setOnboardingObrigatorio(false);
+    setTodosPerfis((prev) =>
+      prev.some((u) => u.id === novoPerfil.id)
+        ? prev.map((u) => (u.id === novoPerfil.id ? novoPerfil : u))
+        : [...prev, novoPerfil]
+    );
   };
 
   const solicitarSaidaConta = () => {
@@ -473,10 +454,11 @@ export default function App() {
       textoConfirmar: 'Sim, sair',
       onConfirmar: async () => {
         await supabase.auth.signOut();
-      }
+      },
     });
   };
 
+  // Carrega perfil, produtos e clientes do usuário (ou de todos se Admin)
   useEffect(() => {
     if (!userId) return;
 
@@ -484,15 +466,40 @@ export default function App() {
     const carregarTudo = async () => {
       setCarregando(true);
       try {
-        const [perfilRes, prodRes, cliRes] = await Promise.all([
-          supabase.from('perfis').select('role').eq('id', userId).single(),
+        const [perfisRes, prodRes, cliRes] = await Promise.all([
+          supabase.from('perfis').select('*').order('created_at', { ascending: true }),
           supabase.from('produtos').select('*').order('id', { ascending: true }),
-          supabase.from('clientes').select('*, sessoes(*)').order('id', { ascending: false })
+          supabase.from('clientes').select('*, sessoes(*)').order('id', { ascending: false }),
         ]);
 
         if (!ativo) return;
 
-        setUserRole(perfilRes.data?.role === 'admin' ? 'admin' : 'usuario');
+        const listaPerfis = (perfisRes.data || []).map((r) => mapPerfilUsuario(r));
+        const meuRow = (perfisRes.data || []).find((r: any) => r.id === userId);
+        const meuPerfil = meuRow
+          ? mapPerfilUsuario(meuRow, emailUsuario)
+          : {
+              id: userId,
+              email: emailUsuario,
+              ...PERFIL_PADRAO,
+              nomeExibicao: sessaoAuth?.user?.user_metadata?.nome || '',
+              sigla: sessaoAuth?.user?.user_metadata?.sigla || '',
+            };
+
+        setPerfilUsuario(meuPerfil);
+        if (meuPerfil.role === 'admin') {
+          setTodosPerfis(listaPerfis);
+        }
+
+        // Primeiro acesso de usuário comum sem perfil configurado -> abre Onboarding
+        if (!meuPerfil.perfilConfigurado && meuPerfil.role !== 'admin') {
+          setOnboardingObrigatorio(true);
+          setAbaModalConfig('perfil');
+          setModalConfigAberto(true);
+        } else {
+          setOnboardingObrigatorio(false);
+        }
+
         if (!prodRes.error && prodRes.data) setProdutos(prodRes.data.map(mapProduto));
         if (!cliRes.error && cliRes.data) setClientes(cliRes.data.map(mapCliente));
       } catch (err) {
@@ -506,7 +513,7 @@ export default function App() {
     return () => {
       ativo = false;
     };
-  }, [userId]);
+  }, [userId, emailUsuario, sessaoAuth?.user?.user_metadata?.nome, sessaoAuth?.user?.user_metadata?.sigla]);
 
   useEffect(() => {
     if (!userId) return;
@@ -556,6 +563,26 @@ export default function App() {
     };
   }, [userId]);
 
+  // Dados filtrados quando o Admin seleciona um tatuador específico no topo
+  const clientesVisiveis = useMemo(() => {
+    if (!isAdmin || usuarioFiltroId === 'todos') return clientes;
+    return clientes.filter((c) => c.userId === usuarioFiltroId);
+  }, [clientes, isAdmin, usuarioFiltroId]);
+
+  const produtosVisiveis = useMemo(() => {
+    if (!isAdmin || usuarioFiltroId === 'todos') return produtos;
+    return produtos.filter((p) => p.userId === usuarioFiltroId);
+  }, [produtos, isAdmin, usuarioFiltroId]);
+
+  const mapaPerfis = useMemo(() => {
+    const mapa: Record<string, PerfilUsuario> = {};
+    if (perfilUsuario.id) mapa[perfilUsuario.id] = perfilUsuario;
+    for (const u of todosPerfis) {
+      mapa[u.id] = u;
+    }
+    return mapa;
+  }, [perfilUsuario, todosPerfis]);
+
   const navegarPara = useCallback((aba: Aba, limparFoco = true) => {
     setOrigemRetorno(null);
     if (limparFoco) setClienteFoco(null);
@@ -570,6 +597,7 @@ export default function App() {
     const { data: sessaoSalva } = await supabase
       .from('sessoes')
       .insert({
+        user_id: userId,
         cliente_id: clienteId,
         data: novaSessao.data,
         estudio: novaSessao.estudio,
@@ -582,7 +610,7 @@ export default function App() {
         custo_materiais: novaSessao.custoMateriais,
         lucro_liquido: novaSessao.lucroLiquido,
         foto: novaSessao.foto,
-        materiais: novaSessao.materiais
+        materiais: novaSessao.materiais,
       })
       .select()
       .single();
@@ -608,7 +636,7 @@ export default function App() {
         alteracoesEstoque.set(prod.id, {
           quantidade: novaQtd,
           mlRestante: novoMlRestante,
-          volumeFrascoMl: volume
+          volumeFrascoMl: volume,
         });
         return [
           supabase
@@ -616,9 +644,9 @@ export default function App() {
             .update({
               quantidade: novaQtd,
               ml_restante: novoMlRestante,
-              volume_frasco_ml: volume
+              volume_frasco_ml: volume,
             })
-            .eq('id', prod.id)
+            .eq('id', prod.id),
         ];
       }
 
@@ -632,7 +660,7 @@ export default function App() {
         .from('clientes')
         .update({ tipo: 'fidelizado', status: novoStatus, orcamento_pendente: null })
         .eq('id', clienteId),
-      ...updatesEstoque
+      ...updatesEstoque,
     ]);
 
     setClientes((prev) =>
@@ -643,7 +671,7 @@ export default function App() {
               tipo: 'fidelizado',
               status: novoStatus,
               orcamentoPendente: undefined,
-              sessoes: [sessaoFinal, ...cli.sessoes]
+              sessoes: [sessaoFinal, ...cli.sessoes],
             }
           : cli
       )
@@ -665,7 +693,7 @@ export default function App() {
       estudio: dados.estudio,
       descricao: dados.descricao,
       data: new Date().toLocaleDateString('pt-BR'),
-      ...(dados.fotoRef ? { fotoRef: dados.fotoRef } : {})
+      ...(dados.fotoRef ? { fotoRef: dados.fotoRef } : {}),
     };
 
     const statusInicial = dados.aprovadoComSinal ? 'Agendado (Sinal Pago)' : 'Orçamento Aberto';
@@ -676,7 +704,7 @@ export default function App() {
         ? dados.instagram
         : `@${dados.instagram}`;
 
-    const existente = clientes.find(
+    const existente = clientesVisiveis.find(
       (c) => c.nome.trim().toLowerCase() === String(dados.nome || '').trim().toLowerCase()
     );
 
@@ -688,7 +716,7 @@ export default function App() {
           instagram: instaFinal !== '-' ? instaFinal : existente.instagram,
           descricao_procedimento: dados.descricao,
           status: existente.tipo === 'fidelizado' ? existente.status : statusInicial,
-          orcamento_pendente: orcamentoObj
+          orcamento_pendente: orcamentoObj,
         })
         .eq('id', existente.id);
 
@@ -706,7 +734,7 @@ export default function App() {
                 instagram: instaFinal !== '-' ? instaFinal : c.instagram,
                 descricaoProcedimento: dados.descricao,
                 status: c.tipo === 'fidelizado' ? c.status : statusInicial,
-                orcamentoPendente: orcamentoObj
+                orcamentoPendente: orcamentoObj,
               }
             : c
         )
@@ -715,6 +743,7 @@ export default function App() {
       const { data, error } = await supabase
         .from('clientes')
         .insert({
+          user_id: userId,
           nome: dados.nome,
           cpf: '-',
           nascimento: '-',
@@ -729,7 +758,7 @@ export default function App() {
           orcamento_pendente: orcamentoObj,
           alertas_saude: [],
           respostas_resumo: [],
-          assinatura_tipo: 'Pendente de preenchimento'
+          assinatura_tipo: 'Pendente de preenchimento',
         })
         .select()
         .single();
@@ -747,7 +776,7 @@ export default function App() {
         cliente: dados.nome,
         telefone: dados.whatsapp,
         titulo: dados.descricao,
-        estudio: dados.estudio
+        estudio: dados.estudio,
       });
       setOrigemRetorno(null);
       setClienteFoco(null);
@@ -790,6 +819,15 @@ export default function App() {
     return <Login />;
   }
 
+  const titulosAbaDinamico: Record<Aba, string> = {
+    dashboard: nomeExibicaoTopo,
+    clientes: 'Meus Clientes',
+    sessao: 'Registrar Trabalho',
+    estoque: 'Gestão de Estoque',
+    financas: 'Meu Dinheiro',
+    orcamento: 'Orçamento Rápido',
+  };
+
   const classeBotaoNav = (aba: Aba) =>
     `flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${
       abaAtiva === aba ? 'text-blue-600 font-bold' : 'text-gray-400 hover:text-gray-600'
@@ -798,19 +836,21 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-gray-900 antialiased">
       <header className="bg-white/95 backdrop-blur-md border-b border-gray-200 sticky top-0 z-20 shadow-sm">
-        <div className="max-w-5xl mx-auto w-full px-4 md:px-6 py-4 flex justify-between items-center">
-          <div className="flex items-center gap-3">
-            {/* AVATAR INTERATIVO ESTILO GOOGLE */}
-            <div className="relative" ref={menuContaRef}>
+        <div className="max-w-5xl mx-auto w-full px-4 md:px-6 py-4 flex justify-between items-center gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* AVATAR INTERATIVO COM MENU DA CONTA & CONFIGURAÇÕES */}
+            <div className="relative shrink-0" ref={menuContaRef}>
               <button
                 type="button"
                 onClick={() => setMenuContaAberto((prev) => !prev)}
-                className={`w-10 h-10 bg-orange-100 text-orange-600 rounded-full flex items-center justify-center font-bold text-base transition-all cursor-pointer select-none ${
+                className={`w-10 h-10 text-white rounded-full flex items-center justify-center font-bold text-base transition-all cursor-pointer select-none shadow-xs ${
+                  temaEstudio1.bolinha
+                } ${
                   menuContaAberto
-                    ? 'ring-2 ring-orange-400 ring-offset-2'
-                    : 'hover:ring-2 hover:ring-orange-200 hover:bg-orange-200/70'
+                    ? 'ring-2 ring-gray-900 ring-offset-2'
+                    : 'hover:opacity-90 hover:scale-105'
                 }`}
-                title="Conta e opções pessoais"
+                title="Conta, estúdios e configurações"
                 aria-expanded={menuContaAberto}
                 aria-haspopup="menu"
               >
@@ -818,26 +858,46 @@ export default function App() {
               </button>
 
               {menuContaAberto && (
-                <div className="absolute left-0 top-full mt-2.5 w-72 sm:w-80 bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden z-40 animate-in fade-in zoom-in-95">
-                  <div className="p-4 bg-gradient-to-br from-orange-50/90 to-amber-50/40 border-b border-gray-100 flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-orange-500 text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-xs">
-                      {siglaAvatar}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-gray-900 text-sm truncate">
-                        {nomeUsuario || 'BaiersArt Studio'}
-                      </p>
-                      {emailUsuario && (
-                        <p className="text-xs text-gray-500 truncate">{emailUsuario}</p>
-                      )}
-                      <span
-                        className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          isAdmin
-                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                            : 'bg-white text-gray-600 border border-gray-200'
-                        }`}
+                <div className="absolute left-0 top-full mt-2.5 w-80 bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden z-40 animate-in fade-in zoom-in-95">
+                  <div className="p-4 bg-gray-50 border-b border-gray-100 space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`w-12 h-12 rounded-full text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-xs ${temaEstudio1.bolinha}`}
                       >
-                        {isAdmin ? 'Administrador' : 'Usuário'}
+                        {siglaAvatar}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-gray-900 text-sm truncate">
+                          {nomeExibicaoTopo}
+                        </p>
+                        {emailUsuario && (
+                          <p className="text-xs text-gray-500 truncate">{emailUsuario}</p>
+                        )}
+                        <span
+                          className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            isAdmin
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : 'bg-white text-gray-600 border border-gray-200'
+                          }`}
+                        >
+                          {isAdmin ? 'Administrador Master' : 'Tatuador'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* RESUMO DOS ESTÚDIOS CONFIGURADOS */}
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${temaEstudio1.badge}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${temaEstudio1.bolinha}`} />
+                        {perfilUsuario.estudio1Nome}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${temaEstudio2.badge}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${temaEstudio2.bolinha}`} />
+                        {perfilUsuario.estudio2Nome} ({perfilUsuario.estudio2Porcentagem}%)
                       </span>
                     </div>
                   </div>
@@ -845,21 +905,25 @@ export default function App() {
                   <div className="p-2 space-y-0.5">
                     <button
                       type="button"
-                      onClick={abrirModalPerfil}
+                      onClick={() => abrirModalConfig('perfil')}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                     >
                       <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <Icone tipo="usuario" className="w-4 h-4" />
+                        <Icone tipo="config" className="w-4 h-4" />
                       </span>
                       <div>
-                        <p className="font-semibold text-gray-800 leading-tight">Opções pessoais</p>
-                        <p className="text-[11px] text-gray-500">Nome de exibição e sigla</p>
+                        <p className="font-semibold text-gray-800 leading-tight">
+                          Configurações & Estúdios
+                        </p>
+                        <p className="text-[11px] text-gray-500">
+                          Nome, sigla, cores e porcentagens
+                        </p>
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={abrirModalSenha}
+                      onClick={() => abrirModalConfig('senha')}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                     >
                       <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -870,6 +934,44 @@ export default function App() {
                         <p className="text-[11px] text-gray-500">Atualizar senha de acesso</p>
                       </div>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => abrirModalConfig('sugestao')}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+                    >
+                      <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <Icone tipo="mensagem" className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <p className="font-semibold text-gray-800 leading-tight">
+                          Sugerir melhoria
+                        </p>
+                        <p className="text-[11px] text-gray-500">
+                          Pedir ajustes ou novas funções
+                        </p>
+                      </div>
+                    </button>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => abrirModalConfig('admin')}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-amber-900 bg-amber-50/70 hover:bg-amber-100/80 transition-colors"
+                      >
+                        <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                          <Icone tipo="escudo" className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <p className="font-bold text-amber-900 leading-tight">
+                            Painel Admin Master
+                          </p>
+                          <p className="text-[11px] text-amber-700">
+                            Usuários cadastrados e solicitações
+                          </p>
+                        </div>
+                      </button>
+                    )}
                   </div>
 
                   <div className="p-2 border-t border-gray-100 bg-gray-50/60">
@@ -881,16 +983,16 @@ export default function App() {
                       <span className="w-8 h-8 rounded-lg bg-red-100/70 text-red-600 flex items-center justify-center shrink-0">
                         <Icone tipo="sair" className="w-4 h-4" />
                       </span>
-                      <span>Sair da conta</span>
+                      <span>Sair da conta (Logoff)</span>
                     </button>
                   </div>
                 </div>
               )}
             </div>
 
-            <div>
-              <h1 className="text-xl font-bold text-gray-800 tracking-tight leading-none">
-                {TITULOS_ABA[abaAtiva]}
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold text-gray-800 tracking-tight leading-none truncate">
+                {titulosAbaDinamico[abaAtiva]}
               </h1>
               <span className="text-[10px] font-bold text-green-600 flex items-center gap-1.5 mt-1">
                 <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
@@ -905,7 +1007,24 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* FILTRO DE USUÁRIOS EXCLUSIVO DO ADMIN */}
+            {isAdmin && todosPerfis.length > 1 && (
+              <select
+                value={usuarioFiltroId}
+                onChange={(e) => setUsuarioFiltroId(e.target.value)}
+                title="Filtrar visualização por usuário"
+                className="hidden sm:block text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 rounded-full px-3 py-2 outline-none focus:ring-2 focus:ring-amber-400"
+              >
+                <option value="todos">Visão Geral (Todos)</option>
+                {todosPerfis.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nomeExibicao || u.email}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <button
               type="button"
               onClick={() => setModalNovidadesAberto(true)}
@@ -930,6 +1049,24 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* BARRA DE FILTRO ADMIN NO CELULAR */}
+        {isAdmin && todosPerfis.length > 1 && (
+          <div className="sm:hidden px-4 pb-2.5">
+            <select
+              value={usuarioFiltroId}
+              onChange={(e) => setUsuarioFiltroId(e.target.value)}
+              className="w-full text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 rounded-xl px-3 py-2 outline-none"
+            >
+              <option value="todos">Visão Admin: Todos os Usuários</option>
+              {todosPerfis.map((u) => (
+                <option key={u.id} value={u.id}>
+                  Usuário: {u.nomeExibicao || u.email}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </header>
 
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-36 md:px-6 md:pt-6 md:pb-40">
@@ -942,9 +1079,13 @@ export default function App() {
           <>
             {abaAtiva === 'dashboard' && (
               <Dashboard
-                clientes={clientes}
-                setClientes={setClientes}
-                produtos={produtos}
+                clientes={clientesVisiveis}
+                setClientes={setClientes as any}
+                produtos={produtosVisiveis}
+                perfilUsuario={perfilUsuario}
+                isAdmin={isAdmin}
+                usuarioFiltroId={usuarioFiltroId}
+                mapaPerfis={mapaPerfis}
                 rascunhoAgendamento={rascunhoAgendamento}
                 onLimparRascunhoAgendamento={limparRascunhoAgendamento}
                 irParaSessao={abrirSessaoComAgendamento}
@@ -958,8 +1099,8 @@ export default function App() {
 
             {abaAtiva === 'clientes' && (
               <Clientes
-                clientes={clientes}
-                setClientes={setClientes}
+                clientes={clientesVisiveis}
+                setClientes={setClientes as any}
                 clienteInicialNome={clienteFoco?.nome}
                 onLimparFoco={() => setClienteFoco(null)}
                 onVoltarOrigem={
@@ -975,10 +1116,11 @@ export default function App() {
 
             {abaAtiva === 'sessao' && (
               <NovaSessao
-                clientes={clientes}
-                setClientes={setClientes}
-                produtos={produtos}
-                agendamentoInicial={clienteFoco}
+                clientes={clientesVisiveis}
+                setClientes={setClientes as any}
+                produtos={produtosVisiveis}
+                perfilUsuario={perfilUsuario}
+                agendamentoInicial={clienteFoco as any}
                 onConcluirSessao={registrarSessaoConcluida}
                 onVoltar={() => {
                   setClienteFoco(null);
@@ -988,12 +1130,13 @@ export default function App() {
             )}
 
             {abaAtiva === 'estoque' && (
-              <Estoque produtos={produtos} setProdutos={setProdutos} />
+              <Estoque produtos={produtosVisiveis} setProdutos={setProdutos as any} />
             )}
 
             {abaAtiva === 'financas' && (
               <Financas
-                clientes={clientes}
+                clientes={clientesVisiveis}
+                perfilUsuario={perfilUsuario}
                 irParaClientes={(nome) => {
                   setOrigemRetorno('financas');
                   abrirFichaClientePorNome(nome);
@@ -1003,6 +1146,7 @@ export default function App() {
 
             {abaAtiva === 'orcamento' && (
               <OrcamentoRapido
+                perfilUsuario={perfilUsuario}
                 onSalvarLead={registrarOrcamentoLead}
                 onVoltar={() => setAbaAtiva('dashboard')}
               />
@@ -1011,163 +1155,19 @@ export default function App() {
         )}
       </main>
 
-      {/* MODAL OPÇÕES PESSOAIS */}
-      {modalPerfilAberto && (
-        <div
-          onClick={() => setModalPerfilAberto(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95"
-          >
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-bold text-gray-800">Opções Pessoais</h3>
-              <button
-                type="button"
-                onClick={() => setModalPerfilAberto(false)}
-                className="text-gray-400 hover:text-gray-700 font-bold px-2"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <div className="flex items-center gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">
-                <div className="w-11 h-11 rounded-full bg-orange-100 text-orange-600 font-bold text-base flex items-center justify-center shrink-0">
-                  {gerarIniciaisConta(nomePerfilInput, siglaPerfilInput)}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-gray-800 truncate">
-                    {nomePerfilInput.trim() || 'BaiersArt Studio'}
-                  </p>
-                  <p className="text-[11px] text-gray-500 truncate">{emailUsuario}</p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Nome de exibição
-                </label>
-                <input
-                  type="text"
-                  value={nomePerfilInput}
-                  onChange={(e) => setNomePerfilInput(e.target.value)}
-                  placeholder="Ex: BaiersArt Studio"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Sigla do círculo (até 2 letras — opcional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={2}
-                  value={siglaPerfilInput}
-                  onChange={(e) => setSiglaPerfilInput(e.target.value.toUpperCase())}
-                  placeholder="BA"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm font-bold uppercase tracking-widest outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-gray-100 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setModalPerfilAberto(false)}
-                className="px-4 py-2.5 bg-gray-100 text-gray-700 font-bold text-xs rounded-xl hover:bg-gray-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={salvandoConta}
-                onClick={salvarOpcoesPessoais}
-                className="px-5 py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl hover:bg-blue-700 shadow-xs disabled:opacity-50"
-              >
-                {salvandoConta ? 'Salvando...' : 'Salvar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL ALTERAR SENHA */}
-      {modalSenhaAberto && (
-        <div
-          onClick={() => setModalSenhaAberto(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95"
-          >
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-bold text-gray-800">Alterar Senha</h3>
-              <button
-                type="button"
-                onClick={() => setModalSenhaAberto(false)}
-                className="text-gray-400 hover:text-gray-700 font-bold px-2"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <p className="text-xs text-gray-500">
-                Defina uma nova senha de acesso para <strong>{emailUsuario}</strong>.
-              </p>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Nova senha (mín. 6 caracteres)
-                </label>
-                <input
-                  type="password"
-                  value={novaSenhaInput}
-                  onChange={(e) => setNovaSenhaInput(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Confirmar nova senha
-                </label>
-                <input
-                  type="password"
-                  value={confirmarSenhaInput}
-                  onChange={(e) => setConfirmarSenhaInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && salvarNovaSenha()}
-                  placeholder="••••••••"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-gray-100 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setModalSenhaAberto(false)}
-                className="px-4 py-2.5 bg-gray-100 text-gray-700 font-bold text-xs rounded-xl hover:bg-gray-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={salvandoConta}
-                onClick={salvarNovaSenha}
-                className="px-5 py-2.5 bg-blue-600 text-white font-bold text-xs rounded-xl hover:bg-blue-700 shadow-xs disabled:opacity-50"
-              >
-                {salvandoConta ? 'Atualizando...' : 'Atualizar Senha'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL DE CONFIGURAÇÕES, ONBOARDING, SUGESTÕES E ADMIN */}
+      <ModalConfiguracoes
+        aberto={modalConfigAberto}
+        abaInicial={abaModalConfig}
+        modoOnboarding={onboardingObrigatorio}
+        perfil={perfilUsuario}
+        onAtualizarPerfil={aoAtualizarPerfil}
+        onFechar={() => {
+          if (!onboardingObrigatorio) {
+            setModalConfigAberto(false);
+          }
+        }}
+      />
 
       <ModalNovidades
         aberto={modalNovidadesAberto}

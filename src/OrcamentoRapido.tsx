@@ -1,7 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNotificacao } from './Notificacao';
+import {
+  PERFIL_PADRAO,
+  obterTemaCor,
+  type PerfilUsuario,
+} from './configUsuario';
 
 interface OrcamentoProps {
+  perfilUsuario?: PerfilUsuario;
   onSalvarLead?: (dados: any) => void | Promise<void>;
   onVoltar?: () => void;
 }
@@ -44,8 +50,21 @@ const parseDecimal = (val: string) => {
   return isNaN(num) ? 0 : num;
 };
 
-export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoProps) {
+export default function OrcamentoRapido({
+  perfilUsuario,
+  onSalvarLead,
+  onVoltar,
+}: OrcamentoProps) {
   const { aviso } = useNotificacao();
+
+  const perfil: PerfilUsuario = perfilUsuario || {
+    id: '',
+    email: '',
+    ...PERFIL_PADRAO,
+  };
+  const temaEst1 = obterTemaCor(perfil.estudio1Cor);
+  const temaEst2 = obterTemaCor(perfil.estudio2Cor);
+  const pctSinal = perfil.sinalPorcentagem ?? 30;
 
   // Dados do Lead
   const [nome, setNome] = useState('');
@@ -55,29 +74,34 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
   const [descricao, setDescricao] = useState('');
   const [fotoRef, setFotoRef] = useState<string | null>(null);
 
-  // Precificação (strings para digitação livre sem travar no zero)
+  // Precificação
   const [tipoCobranca, setTipoCobranca] = useState<'hora' | 'fixo'>('fixo');
   const [horasEstInput, setHorasEstInput] = useState('2');
   const [valorHoraInput, setValorHoraInput] = useState('200');
   const [valorFixoInput, setValorFixoInput] = useState('250');
-  const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox'>('Baiersart');
+  const [estudioSlot, setEstudioSlot] = useState<1 | 2>(1);
+  const [temSinal, setTemSinal] = useState<boolean>(perfil.usarSinal);
   const [salvando, setSalvando] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTemSinal(perfil.usarSinal);
+  }, [perfil.usarSinal]);
 
   const horasEst = parseDecimal(horasEstInput);
   const valorHora = parseDecimal(valorHoraInput);
   const valorFixo = parseDecimal(valorFixoInput);
 
   const valorTotal = tipoCobranca === 'hora' ? horasEst * valorHora : valorFixo;
-  const valorSinal = valorTotal * 0.3;
+  const valorSinal = temSinal ? valorTotal * (pctSinal / 100) : 0;
 
   const lerArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) comprimirImagemRef(file, setFotoRef);
   };
 
-  const salvarComoLead = async (aprovadoComSinal: boolean) => {
+  const salvarComoLead = async (aprovadoParaAgenda: boolean) => {
     if (!nome.trim() || !whatsapp.trim()) {
       aviso('Por favor, preencha o Nome e o WhatsApp para poder salvar.', 'aviso');
       return;
@@ -85,6 +109,8 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
 
     const instaLimpo = instagram.trim().replace(/^@+/, '');
     const instagramFinal = semInstagram || !instaLimpo ? '-' : `@${instaLimpo}`;
+    const nomeEstudioEscolhido =
+      estudioSlot === 1 ? perfil.estudio1Nome : perfil.estudio2Nome;
 
     if (onSalvarLead) {
       setSalvando(true);
@@ -95,10 +121,11 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
           instagram: instagramFinal,
           semInstagram,
           valor: valorTotal,
-          estudio,
+          estudio: nomeEstudioEscolhido,
           descricao: descricao.trim() || 'Flash / Tattoo',
           fotoRef,
-          aprovadoComSinal
+          aprovadoComSinal: aprovadoParaAgenda,
+          comSinal: temSinal,
         });
       } finally {
         setSalvando(false);
@@ -155,7 +182,6 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
                 className="w-full p-3 bg-white border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-sm"
               />
 
-              {/* CAMPO INSTAGRAM COM @ FIXO + FLAG "NÃO TEM" */}
               <div className="flex items-center gap-2">
                 <div
                   className={`flex-1 flex items-center border rounded-lg overflow-hidden transition-all ${
@@ -329,7 +355,7 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
           )}
         </div>
 
-        {/* PASSO 3: CHECKOUT */}
+        {/* PASSO 3: CHECKOUT COM INTERRUPTOR SINAL ON/OFF */}
         <div className="border border-green-200 rounded-xl p-5 bg-white shadow-md relative overflow-hidden">
           <div className="absolute top-0 right-0 bg-green-100 text-green-800 text-xs font-bold px-3 py-1 rounded-bl-xl border-b border-l border-green-200">
             Resumo Final
@@ -338,10 +364,57 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
           <div className="mb-6 mt-2">
             <p className="text-gray-500 text-sm font-semibold mb-1">Valor do Procedimento</p>
             <p className="text-4xl font-black text-gray-800">R$ {valorTotal.toFixed(2)}</p>
-            <div className="mt-2 inline-flex items-center gap-2 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-              <p className="text-xs font-bold text-amber-800">
-                Sinal para agendar (30%): R$ {valorSinal.toFixed(2)}
-              </p>
+
+            {/* INTERRUPTOR RÁPIDO SINAL ON/OFF */}
+            <div
+              className={`mt-4 p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                temSinal
+                  ? 'bg-amber-50/80 border-amber-200'
+                  : 'bg-gray-50 border-gray-200'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-bold text-gray-800">
+                  {temSinal
+                    ? `Sinal para agendar (${pctSinal}%): R$ ${valorSinal.toFixed(2)}`
+                    : 'Sem cobrança de sinal antecipado'}
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  {temSinal
+                    ? `Restante no dia: R$ ${Math.max(0, valorTotal - valorSinal).toFixed(2)}`
+                    : 'Pagamento integral no dia da sessão'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={temSinal}
+                onClick={() => setTemSinal((prev) => !prev)}
+                className={`relative inline-flex items-center w-14 h-7 rounded-full transition-colors duration-300 shrink-0 ${
+                  temSinal ? 'bg-amber-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`absolute left-1.5 text-[9px] font-bold tracking-wider transition-opacity ${
+                    temSinal ? 'text-white/90 opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  ON
+                </span>
+                <span
+                  className={`absolute right-1.5 text-[9px] font-bold tracking-wider transition-opacity ${
+                    !temSinal ? 'text-gray-600 opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  OFF
+                </span>
+                <span
+                  className={`inline-block w-5 h-5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${
+                    temSinal ? 'translate-x-8' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
           </div>
 
@@ -352,25 +425,27 @@ export default function OrcamentoRapido({ onSalvarLead, onVoltar }: OrcamentoPro
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setEstudio('Baiersart')}
-                className={`flex-1 py-3 rounded-lg font-bold text-sm border-2 transition-all ${
-                  estudio === 'Baiersart'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                onClick={() => setEstudioSlot(1)}
+                className={`flex-1 py-3 px-3 rounded-lg font-bold text-sm border-2 transition-all flex items-center justify-center gap-2 ${
+                  estudioSlot === 1
+                    ? temaEst1.botaoAtivo
                     : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                 }`}
               >
-                Baiersart
+                <span className={`w-2.5 h-2.5 rounded-full ${temaEst1.bolinha}`} />
+                <span>{perfil.estudio1Nome}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setEstudio('Red Fox')}
-                className={`flex-1 py-3 rounded-lg font-bold text-sm border-2 transition-all ${
-                  estudio === 'Red Fox'
-                    ? 'border-orange-500 bg-orange-50 text-orange-700'
+                onClick={() => setEstudioSlot(2)}
+                className={`flex-1 py-3 px-3 rounded-lg font-bold text-sm border-2 transition-all flex items-center justify-center gap-2 ${
+                  estudioSlot === 2
+                    ? temaEst2.botaoAtivo
                     : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                 }`}
               >
-                Red Fox
+                <span className={`w-2.5 h-2.5 rounded-full ${temaEst2.bolinha}`} />
+                <span>{perfil.estudio2Nome}</span>
               </button>
             </div>
 

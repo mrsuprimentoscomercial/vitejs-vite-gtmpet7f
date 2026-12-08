@@ -2,15 +2,22 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import FichaAnamneseForm from './FichaAnamneseForm';
+import {
+  PERFIL_PADRAO,
+  identificarSlotEstudio,
+  obterTemaCor,
+  type PerfilUsuario,
+} from './configUsuario';
 import type { ClientePerfil, Produto, SessaoHistorico } from './types';
 
 interface NovaSessaoProps {
   clientes: ClientePerfil[];
   setClientes: React.Dispatch<React.SetStateAction<ClientePerfil[]>>;
   produtos: Produto[];
+  perfilUsuario?: PerfilUsuario;
   agendamentoInicial?: {
     nome: string;
-    estudio?: 'Baiersart' | 'Red Fox';
+    estudio?: string;
     descricao?: string;
   } | null;
   onConcluirSessao: (
@@ -37,14 +44,14 @@ const OPCOES_DURACAO = [
   { valor: 2, label: '2h' },
   { valor: 3, label: '3h' },
   { valor: 4, label: '4h' },
-  { valor: 6, label: '6h' }
+  { valor: 6, label: '6h' },
 ];
 
 const OPCOES_BATOQUE = [
   { sigla: 'P', ml: 0.5, label: '0,5mL' },
   { sigla: 'M', ml: 1, label: '1mL' },
   { sigla: 'G', ml: 2, label: '2mL' },
-  { sigla: 'GG', ml: 4, label: '4mL' }
+  { sigla: 'GG', ml: 4, label: '4mL' },
 ] as const;
 
 const formatarMl = (valor: number) => {
@@ -74,12 +81,23 @@ export default function NovaSessao({
   clientes,
   setClientes,
   produtos,
+  perfilUsuario,
   agendamentoInicial,
   onConcluirSessao,
-  onVoltar
+  onVoltar,
 }: NovaSessaoProps) {
   const { aviso } = useNotificacao();
   const kitsAtivos = localStorage.getItem('baiersart_usar_kits') !== 'false';
+
+  const perfil: PerfilUsuario = perfilUsuario || {
+    id: '',
+    email: '',
+    ...PERFIL_PADRAO,
+  };
+  const temaEst1 = obterTemaCor(perfil.estudio1Cor);
+  const temaEst2 = obterTemaCor(perfil.estudio2Cor);
+  const pctEstudio2 = perfil.estudio2Porcentagem ?? 50;
+  const pctSinal = perfil.sinalPorcentagem ?? 30;
 
   const [busca, setBusca] = useState('');
   const [clienteSelecionado, setClienteSelecionado] = useState<ClientePerfil | null>(null);
@@ -91,10 +109,18 @@ export default function NovaSessao({
       clienteSelecionado.assinaturaTipo === 'Pendente de preenchimento'
     : false;
 
-  const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox' | ''>('');
+  // 0 = nenhum selecionado, 1 = Estúdio Principal, 2 = Estúdio Secundário
+  const [estudioSlot, setEstudioSlot] = useState<0 | 1 | 2>(0);
   const [descricaoTattoo, setDescricaoTattoo] = useState('');
   const [regiaoTattoo, setRegiaoTattoo] = useState('');
   const [fotoRefAmpliada, setFotoRefAmpliada] = useState<string | null>(null);
+
+  const nomeEstudioAtivo =
+    estudioSlot === 1
+      ? perfil.estudio1Nome
+      : estudioSlot === 2
+      ? perfil.estudio2Nome
+      : '';
 
   // Para produtos normais = unidades; para Tintas = mL consumidos
   const [materiaisSelecionados, setMateriaisSelecionados] = useState<{
@@ -105,7 +131,7 @@ export default function NovaSessao({
   const [kitsProntos, setKitsProntos] = useState<KitPronto[]>([]);
 
   const [duracaoHoras, setDuracaoHoras] = useState<number>(3);
-  const [temSinal, setTemSinal] = useState(false);
+  const [temSinal, setTemSinal] = useState<boolean>(perfil.usarSinal);
   const [tipoSinal, setTipoSinal] = useState<'porcentagem' | 'cheio'>('porcentagem');
   const [valorSinalManual, setValorSinalManual] = useState('');
 
@@ -137,7 +163,7 @@ export default function NovaSessao({
             id: k.id,
             nome: k.nome,
             descricao: (k.itens || []).map((i: any) => `${i.qtd}x ${i.nome}`).join(' + '),
-            itens: (k.itens || []).map((i: any) => ({ produtoId: i.produtoId, qtd: i.qtd }))
+            itens: (k.itens || []).map((i: any) => ({ produtoId: i.produtoId, qtd: i.qtd })),
           }))
         );
       });
@@ -154,27 +180,27 @@ export default function NovaSessao({
     }
   }, [cameraAtiva]);
 
-  const selecionarCliente = useCallback((cli: ClientePerfil) => {
-    setClienteSelecionado(cli);
-    setPreenchendoFichaExistente(false);
-    setTemSinal(cli.status.includes('Sinal'));
+  const selecionarCliente = useCallback(
+    (cli: ClientePerfil) => {
+      setClienteSelecionado(cli);
+      setPreenchendoFichaExistente(false);
+      setTemSinal(cli.status.includes('Sinal') ? true : perfil.usarSinal);
 
-    const descInicial = cli.descricaoProcedimento || cli.orcamentoPendente?.descricao || '';
-    setDescricaoTattoo(descInicial);
-    setRegiaoTattoo(cli.regiaoCorpo || '');
+      const descInicial = cli.descricaoProcedimento || cli.orcamentoPendente?.descricao || '';
+      setDescricaoTattoo(descInicial);
+      setRegiaoTattoo(cli.regiaoCorpo || '');
 
-    if (cli.orcamentoPendente) {
-      setValor(cli.orcamentoPendente.valor > 0 ? String(cli.orcamentoPendente.valor) : '');
-      if (
-        cli.orcamentoPendente.estudio === 'Baiersart' ||
-        cli.orcamentoPendente.estudio === 'Red Fox'
-      ) {
-        setEstudio(cli.orcamentoPendente.estudio);
+      if (cli.orcamentoPendente) {
+        setValor(cli.orcamentoPendente.valor > 0 ? String(cli.orcamentoPendente.valor) : '');
+        if (cli.orcamentoPendente.estudio) {
+          setEstudioSlot(identificarSlotEstudio(cli.orcamentoPendente.estudio, perfil));
+        }
+      } else {
+        setValor('');
       }
-    } else {
-      setValor('');
-    }
-  }, []);
+    },
+    [perfil]
+  );
 
   useEffect(() => {
     if (!agendamentoInicial?.nome || clienteSelecionado) return;
@@ -185,9 +211,11 @@ export default function NovaSessao({
     if (encontrado) selecionarCliente(encontrado);
     else setBusca(agendamentoInicial.nome.trim());
 
-    if (agendamentoInicial.estudio) setEstudio(agendamentoInicial.estudio);
+    if (agendamentoInicial.estudio) {
+      setEstudioSlot(identificarSlotEstudio(agendamentoInicial.estudio, perfil));
+    }
     if (agendamentoInicial.descricao) setDescricaoTattoo(agendamentoInicial.descricao);
-  }, [agendamentoInicial, clientes, clienteSelecionado, selecionarCliente]);
+  }, [agendamentoInicial, clientes, clienteSelecionado, selecionarCliente, perfil]);
 
   const produtosPorId = useMemo(
     () => new Map(produtos.map((p) => [p.id, p])),
@@ -217,25 +245,25 @@ export default function NovaSessao({
     for (const [idStr, qtd] of Object.entries(materiaisSelecionados)) {
       if (qtd <= 0) continue;
       totalLinhas += 1;
-      if (estudio === 'Baiersart') {
+      if (estudioSlot === 1) {
         const prod = produtosPorId.get(Number(idStr));
         if (prod) custo += calcularCustoMaterial(prod, qtd);
       }
     }
     return { totalMateriaisSelecionados: totalLinhas, custoMateriais: custo };
-  }, [materiaisSelecionados, estudio, produtosPorId]);
+  }, [materiaisSelecionados, estudioSlot, produtosPorId]);
 
   const valorBrutoNum = parseFloat(valor) || 0;
   const valorSinalCalculado = !temSinal
     ? 0
     : tipoSinal === 'porcentagem'
-    ? valorBrutoNum * 0.3
+    ? valorBrutoNum * (pctSinal / 100)
     : parseFloat(valorSinalManual) || 0;
   const restanteAReceber = Math.max(0, valorBrutoNum - valorSinalCalculado);
   const lucroLiquido = !valor
     ? 0
-    : estudio === 'Red Fox'
-    ? valorBrutoNum * 0.5
+    : estudioSlot === 2
+    ? valorBrutoNum * (pctEstudio2 / 100)
     : Math.max(0, valorBrutoNum - custoMateriais);
   const valorHoraReal = duracaoHoras > 0 ? lucroLiquido / duracaoHoras : 0;
 
@@ -273,7 +301,7 @@ export default function NovaSessao({
   const abrirCamera = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
+        video: { facingMode: 'environment' },
       });
       streamRef.current = stream;
       setCameraAtiva(true);
@@ -298,11 +326,11 @@ export default function NovaSessao({
   };
 
   const finalizarSessao = () => {
-    if (!clienteSelecionado || !estudio || !valor || fichaPendente) return;
+    if (!clienteSelecionado || estudioSlot === 0 || !valor || fichaPendente) return;
 
     const resumoMateriais =
-      estudio === 'Red Fox'
-        ? 'Materiais fornecidos pelo estúdio Red Fox'
+      estudioSlot === 2
+        ? `Materiais fornecidos pelo estúdio ${perfil.estudio2Nome}`
         : Object.entries(materiaisSelecionados)
             .map(([idStr, qtd]) => {
               const prod = produtosPorId.get(Number(idStr));
@@ -318,7 +346,7 @@ export default function NovaSessao({
     const novaSessao: SessaoHistorico = {
       id: Date.now(),
       data: new Date().toLocaleDateString('pt-BR'),
-      estudio,
+      estudio: nomeEstudioAtivo,
       descricao: descricaoTattoo.trim() || 'Sessão de Tatuagem',
       regiao: regiaoTattoo.trim() || 'Não especificada',
       duracaoHoras,
@@ -328,13 +356,13 @@ export default function NovaSessao({
       custoMateriais,
       lucroLiquido,
       foto: foto || FOTO_PADRAO_SESSAO,
-      materiais: resumoMateriais
+      materiais: resumoMateriais,
     };
 
     onConcluirSessao(
       clienteSelecionado.id,
       novaSessao,
-      estudio === 'Baiersart' ? materiaisSelecionados : {}
+      estudioSlot === 1 ? materiaisSelecionados : {}
     );
     setSessaoSalvaComSucesso(true);
   };
@@ -355,7 +383,7 @@ export default function NovaSessao({
 
         <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 text-xs text-left space-y-1.5">
           <p>
-            <strong>Estúdio:</strong> {estudio}
+            <strong>Estúdio:</strong> {nomeEstudioAtivo}
           </p>
           <p>
             <strong>Duração:</strong> {duracaoHoras === 0.5 ? '30m' : `${duracaoHoras}h`} (R${' '}
@@ -365,7 +393,7 @@ export default function NovaSessao({
             <strong>Lucro Líquido:</strong>{' '}
             <span className="text-green-600 font-bold">R$ {lucroLiquido.toFixed(2)}</span>
           </p>
-          {estudio === 'Baiersart' && (
+          {estudioSlot === 1 && (
             <p>
               <strong>Estoque:</strong> {totalMateriaisSelecionados} material(is) deduzido(s)
               automaticamente
@@ -524,7 +552,7 @@ export default function NovaSessao({
                           alertas_saude: dadosFicha.alertasSaude || [],
                           respostas_resumo: dadosFicha.respostasResumo || [],
                           assinatura_tipo: dadosFicha.assinaturaTipo,
-                          assinatura_img: dadosFicha.assinaturaImg || null
+                          assinatura_img: dadosFicha.assinaturaImg || null,
                         })
                         .eq('id', clienteSelecionado.id);
 
@@ -558,7 +586,7 @@ export default function NovaSessao({
                         alertasSaude: dadosFicha.alertasSaude || [],
                         respostasResumo: dadosFicha.respostasResumo || [],
                         assinaturaTipo: dadosFicha.assinaturaTipo,
-                        assinaturaImg: dadosFicha.assinaturaImg
+                        assinaturaImg: dadosFicha.assinaturaImg,
                       };
 
                       setClientes((prev) =>
@@ -660,6 +688,7 @@ export default function NovaSessao({
                       const { data, error } = await supabase
                         .from('clientes')
                         .insert({
+                          ...(perfil.id ? { user_id: perfil.id } : {}),
                           nome: dadosCliente.nome,
                           cpf: dadosCliente.cpf,
                           rg: dadosCliente.rg,
@@ -682,7 +711,7 @@ export default function NovaSessao({
                           alertas_saude: dadosCliente.alertasSaude || [],
                           respostas_resumo: dadosCliente.respostasResumo || [],
                           assinatura_tipo: dadosCliente.assinaturaTipo,
-                          assinatura_img: dadosCliente.assinaturaImg || null
+                          assinatura_img: dadosCliente.assinaturaImg || null,
                         })
                         .select()
                         .single();
@@ -720,13 +749,13 @@ export default function NovaSessao({
                         respostasResumo: dadosCliente.respostasResumo || [],
                         assinaturaTipo: dadosCliente.assinaturaTipo,
                         assinaturaImg: dadosCliente.assinaturaImg,
-                        sessoes: []
+                        sessoes: [],
                       };
 
                       setClientes((prev) => [novoClientePerfil, ...prev]);
                       setClienteSelecionado(novoClientePerfil);
                       if (dadosCliente.estudio) {
-                        setEstudio(dadosCliente.estudio as 'Baiersart' | 'Red Fox');
+                        setEstudioSlot(identificarSlotEstudio(dadosCliente.estudio, perfil));
                       }
                       if (dadosCliente.descricaoProcedimento) {
                         setDescricaoTattoo(dadosCliente.descricaoProcedimento);
@@ -806,29 +835,33 @@ export default function NovaSessao({
           <div className="flex gap-4">
             <button
               type="button"
-              onClick={() => setEstudio('Baiersart')}
-              className={`flex-1 py-4 rounded-xl border-2 font-bold text-sm transition-all ${
-                estudio === 'Baiersart'
-                  ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm'
+              onClick={() => setEstudioSlot(1)}
+              className={`flex-1 py-4 px-3 rounded-xl border-2 font-bold text-sm transition-all flex items-center justify-center gap-2 ${
+                estudioSlot === 1
+                  ? `${temaEst1.botaoAtivo} shadow-sm`
                   : 'border-gray-200 text-gray-500 bg-white hover:bg-gray-50'
               }`}
             >
-              Baiersart
+              <span className={`w-2.5 h-2.5 rounded-full ${temaEst1.bolinha}`} />
+              <span>{perfil.estudio1Nome}</span>
             </button>
             <button
               type="button"
-              onClick={() => setEstudio('Red Fox')}
-              className={`flex-1 py-4 rounded-xl border-2 font-bold text-sm transition-all ${
-                estudio === 'Red Fox'
-                  ? 'border-orange-500 bg-orange-50 text-orange-700 shadow-sm'
+              onClick={() => setEstudioSlot(2)}
+              className={`flex-1 py-4 px-3 rounded-xl border-2 font-bold text-sm transition-all flex items-center justify-center gap-2 ${
+                estudioSlot === 2
+                  ? `${temaEst2.botaoAtivo} shadow-sm`
                   : 'border-gray-200 text-gray-500 bg-white hover:bg-gray-50'
               }`}
             >
-              Red Fox
+              <span className={`w-2.5 h-2.5 rounded-full ${temaEst2.bolinha}`} />
+              <span>
+                {perfil.estudio2Nome} ({pctEstudio2}%)
+              </span>
             </button>
           </div>
 
-          {estudio === 'Baiersart' && (
+          {estudioSlot === 1 && (
             <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl shadow-sm space-y-4 animate-in slide-in-from-top-2">
               <div className="flex justify-between items-center flex-wrap gap-2">
                 <h4 className="font-bold text-blue-900">Baixa de Materiais da Bancada</h4>
@@ -975,7 +1008,7 @@ export default function NovaSessao({
         {/* PASSO 3: FINALIZAÇÃO */}
         <div
           className={`space-y-6 pt-4 border-t border-gray-100 transition-all duration-300 ${
-            clienteSelecionado && !fichaPendente && estudio
+            clienteSelecionado && !fichaPendente && estudioSlot !== 0
               ? 'opacity-100'
               : 'opacity-40 pointer-events-none'
           }`}
@@ -1076,7 +1109,7 @@ export default function NovaSessao({
                         : 'border-gray-200 bg-white/60 text-gray-500 hover:bg-white'
                     }`}
                   >
-                    Porcentagem (30%)
+                    Porcentagem ({pctSinal}%)
                   </button>
                   <button
                     type="button"
@@ -1093,7 +1126,9 @@ export default function NovaSessao({
 
                 {tipoSinal === 'porcentagem' ? (
                   <div className="bg-white p-3 rounded-lg border border-amber-200 flex justify-between items-center text-sm">
-                    <span className="text-gray-600">Sinal calculado (30% do total):</span>
+                    <span className="text-gray-600">
+                      Sinal calculado ({pctSinal}% do total):
+                    </span>
                     <span className="font-bold text-amber-700 text-base">
                       R$ {valorSinalCalculado.toFixed(2)}
                     </span>
@@ -1134,7 +1169,7 @@ export default function NovaSessao({
                   <>
                     <div className="flex justify-between text-xs text-amber-700 font-semibold">
                       <span>
-                        Sinal já pago ({tipoSinal === 'porcentagem' ? '30%' : 'Valor cheio'}):
+                        Sinal já pago ({tipoSinal === 'porcentagem' ? `${pctSinal}%` : 'Valor cheio'}):
                       </span>
                       <span>- R$ {valorSinalCalculado.toFixed(2)}</span>
                     </div>
@@ -1145,7 +1180,7 @@ export default function NovaSessao({
                   </>
                 )}
 
-                {estudio === 'Baiersart' && custoMateriais > 0 && (
+                {estudioSlot === 1 && custoMateriais > 0 && (
                   <div className="flex justify-between text-xs text-red-600">
                     <span>Custo dos materiais usados:</span>
                     <span>- R$ {custoMateriais.toFixed(2)}</span>
@@ -1154,7 +1189,7 @@ export default function NovaSessao({
 
                 <div className="flex justify-between items-center pt-0.5">
                   <span className="text-gray-600 font-medium">
-                    Lucro Líquido Total ({estudio}):
+                    Lucro Líquido Total ({nomeEstudioAtivo}):
                   </span>
                   <span className="font-bold text-green-600 text-lg">
                     R$ {lucroLiquido.toFixed(2)}
@@ -1218,10 +1253,10 @@ export default function NovaSessao({
 
           <button
             type="button"
-            disabled={!estudio || !valor || !clienteSelecionado || fichaPendente}
+            disabled={estudioSlot === 0 || !valor || !clienteSelecionado || fichaPendente}
             onClick={finalizarSessao}
             className={`w-full text-white text-lg font-bold py-4 rounded-xl shadow-md transition-all ${
-              !estudio || !valor || !clienteSelecionado || fichaPendente
+              estudioSlot === 0 || !valor || !clienteSelecionado || fichaPendente
                 ? 'bg-gray-300 cursor-not-allowed'
                 : 'bg-green-600 hover:bg-green-700 hover:shadow-lg'
             }`}
@@ -1301,8 +1336,7 @@ export default function NovaSessao({
 
                 if (ehTinta) {
                   const vol = obterVolumeTinta(item);
-                  const mlRest =
-                    item.quantidade === 0 ? 0 : item.mlRestante ?? vol;
+                  const mlRest = item.quantidade === 0 ? 0 : item.mlRestante ?? vol;
 
                   return (
                     <div key={item.id} className="py-3 space-y-2.5">

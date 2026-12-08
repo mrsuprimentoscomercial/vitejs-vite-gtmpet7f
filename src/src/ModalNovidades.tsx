@@ -17,9 +17,111 @@ export interface VersaoSistema {
 // SEMPRE QUE LANÇAR UMA ATUALIZAÇÃO NOVA, ADICIONE UM NOVO BLOCO NO TOPO DESTA LISTA:
 export const HISTORICO_VERSOES: VersaoSistema[] = [
   {
+    versao: 'v1.5.0',
+    dataHora: '08/12/2026 14:25',
+    destaque: true,
+    itens: [
+      {
+        id: 'v150-1',
+        titulo: 'Configurações > Multi-Estúdio com Nomes, Cores e Repasse Personalizáveis',
+        resumo:
+          'Cada tatuador pode configurar nome de exibição, sigla, nomes dos dois estúdios, cores de identificação (7 opções) e a porcentagem de repasse do Estúdio Secundário.',
+        detalhes:
+          'As cores e nomes escolhidos são aplicados automaticamente na Agenda, Mapa 15/30d, Orçamento Rápido, Nova Sessão e no painel Meu Dinheiro, atualizando os cálculos de lucro líquido em tempo real.'
+      },
+      {
+        id: 'v150-2',
+        titulo: 'Sinal Configurável > Chave ON/OFF e Porcentagem Padrão',
+        resumo:
+          'Novo controle de Sinal ON/OFF e porcentagem padrão nas Configurações, além de um interruptor rápido direto no Orçamento Rápido e na Nova Sessão.',
+        detalhes:
+          'O sistema nasce obedecendo a sua regra padrão nas Configurações, mas permite ligar ou desligar a cobrança de sinal na hora para atendimentos específicos (como flashes ou clientes recorrentes).'
+      },
+      {
+        id: 'v150-3',
+        titulo: 'Agenda do Estúdio > Novo Visual do Modal de Ações + Google Agenda',
+        resumo:
+          'O pop-up de detalhes do agendamento foi redesenhado com cartão de resumo, alerta visual de ficha pendente e botões organizados em grade 2×2.',
+        detalhes:
+          'Além do visual mais limpo, agora há atalho direto para enviar o horário ao Google Agenda, lembrete rápido no WhatsApp e edição completa vinculada à carteira de clientes.'
+      },
+      {
+        id: 'v150-4',
+        titulo: 'Tela Inicial > Marco de 20 Dias (Avaliação de Retoque) na Cicatrização',
+        resumo:
+          'A Caixa de Entrada e o Radar de Cicatrização agora acompanham os 3 marcos completos: 7 dias, 20 dias (avaliação de retoque) e 30 dias.',
+        detalhes:
+          'Quando uma tatuagem atinge 20 dias, o alerta aparece automaticamente na Caixa de Entrada com botão de WhatsApp e mensagem pronta para perguntar se será necessário agendar retoque.'
+      },
+      {
+        id: 'v150-5',
+        titulo: 'Conta & Painel Admin > Sugestões de Melhoria, Troca de Senha e Visão Geral',
+        resumo:
+          'Novo menu de conta no avatar do topo com alteração de senha, canal para enviar sugestões de melhoria e Painel Admin Master para gerenciar usuários e filtrar a agenda por tatuador.'
+      }
+    ]
+  },
+  {
+    versao: 'v1.4.0',
+    dataHora: '08/12/2026 10:55',
+    itens: [
+      {
+        id: 'v140-1',
+        titulo: 'Agenda do Estúdio > Mapa Expansível em Grade (15 e 30 Dias)',
+        resumo:
+          'O botão Mapa ao lado da Visão Geral agora expande a própria fila de dias em linhas contínuas, eliminando a barra de rolagem lateral.',
+        detalhes:
+          'Com o mapa expandido, é possível alternar entre 15 e 30 dias, navegar para períodos anteriores ou futuros e visualizar rapidamente os dias livres para agendar com um toque.'
+      },
+      {
+        id: 'v140-2',
+        titulo: 'Agenda do Estúdio > Editar Agendamentos e Sincronizar Cadastro',
+        resumo:
+          'Novo botão "Editar Agendamento" ao tocar em um horário marcado para alterar data, hora, estúdio, procedimento ou telefone sem precisar recriar.',
+        detalhes:
+          'As alterações de nome, telefone ou descrição feitas na edição do agendamento são sincronizadas automaticamente com o cadastro do cliente.'
+      },
+      {
+        id: 'v140-3',
+        titulo: 'Navegação Inferior > Novo Botão Central "Sessão"',
+        resumo:
+          'O botão central da barra inferior ganhou visual grafite com a legenda "Sessão", diferenciando claramente o início de um trabalho na bancada do botão azul de agendamento.'
+      },
+      {
+        id: 'v140-4',
+        titulo: 'Cabeçalho > Menu Rápido de Conta e Acesso às Novidades',
+        resumo:
+          'Novo menu suspenso no avatar do cabeçalho para acessar rapidamente configurações, histórico de novidades e encerrar sessão.'
+      }
+    ]
+  },
+  {
+    versao: 'v1.3.0',
+    dataHora: '07/12/2026 15:40',
+    itens: [
+      {
+        id: 'v130-1',
+        titulo: 'Caixa de Entrada > Controle de Lidas, Reabrir e Ocultar Notificações',
+        resumo:
+          'Agora é possível marcar notificações individuais ou em lote como lidas, reabrir pendências e alternar a exibição de itens já revisados.'
+      },
+      {
+        id: 'v130-2',
+        titulo: 'Nova Sessão & Estoque > Controle de Tintas por Batoque (P, M, G, GG)',
+        resumo:
+          'A baixa de tintas passou a calcular o consumo exato em mL por tamanho de batoque, deduzindo proporcionalmente do frasco aberto e do custo da sessão.'
+      },
+      {
+        id: 'v130-3',
+        titulo: 'Meu Dinheiro > Mapa de Dias Trabalhados e Extrato de Custos Fixos',
+        resumo:
+          'Painel financeiro aprimorado com calendário interativo de 15/30 dias, rendimento por hora e controle de contas fixas e saídas avulsas.'
+      }
+    ]
+  },
+  {
     versao: 'v1.2.0',
     dataHora: '07/12/2026 11:00',
-    destaque: true,
     itens: [
       {
         id: 'v120-1',
@@ -227,20 +329,14 @@ export default function ModalNovidades({
                         >
                           Versão: {v.versao}
                         </p>
-                        <p
-                          className={`text-[10px] mt-0.5 ${
-                            selecionada ? 'text-gray-400' : 'text-gray-400'
-                          }`}
-                        >
+                        <p className="text-[10px] mt-0.5 text-gray-400">
                           {v.dataHora}
                         </p>
                       </div>
                     </div>
 
                     <svg
-                      className={`w-4 h-4 shrink-0 ${
-                        selecionada ? 'text-gray-300' : 'text-gray-300'
-                      }`}
+                      className="w-4 h-4 shrink-0 text-gray-300"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
