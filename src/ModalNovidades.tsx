@@ -17,9 +17,53 @@ export interface VersaoSistema {
 // SEMPRE QUE LANÇAR UMA ATUALIZAÇÃO NOVA, ADICIONE UM NOVO BLOCO NO TOPO DESTA LISTA:
 export const HISTORICO_VERSOES: VersaoSistema[] = [
   {
+    versao: 'v1.5.0',
+    dataHora: '08/12/2026 14:25',
+    destaque: true,
+    itens: [
+      {
+        id: 'v150-1',
+        titulo: 'Configurações > Multi-Estúdio com Nomes, Cores e Repasse Personalizáveis',
+        resumo:
+          'Cada tatuador pode configurar nome de exibição, sigla, nomes dos dois estúdios, cores de identificação (7 opções) e a porcentagem de repasse do Estúdio Secundário.',
+        detalhes:
+          'As cores e nomes escolhidos são aplicados automaticamente na Agenda, Mapa 15/30d, Orçamento Rápido, Nova Sessão e no painel Meu Dinheiro, atualizando os cálculos de lucro líquido em tempo real.'
+      },
+      {
+        id: 'v150-2',
+        titulo: 'Sinal Configurável > Chave ON/OFF e Porcentagem Padrão',
+        resumo:
+          'Novo controle de Sinal ON/OFF e porcentagem padrão nas Configurações, além de um interruptor rápido direto no Orçamento Rápido e na Nova Sessão.',
+        detalhes:
+          'O sistema nasce obedecendo a sua regra padrão nas Configurações, mas permite ligar ou desligar a cobrança de sinal na hora para atendimentos específicos (como flashes ou clientes recorrentes).'
+      },
+      {
+        id: 'v150-3',
+        titulo: 'Agenda do Estúdio > Novo Visual do Modal de Ações + Google Agenda',
+        resumo:
+          'O pop-up de detalhes do agendamento foi redesenhado com cartão de resumo, alerta visual de ficha pendente e botões organizados em grade 2×2.',
+        detalhes:
+          'Além do visual mais limpo, agora há atalho direto para enviar o horário ao Google Agenda, lembrete rápido no WhatsApp e edição completa vinculada à carteira de clientes.'
+      },
+      {
+        id: 'v150-4',
+        titulo: 'Tela Inicial > Marco de 20 Dias (Avaliação de Retoque) na Cicatrização',
+        resumo:
+          'A Caixa de Entrada e o Radar de Cicatrização agora acompanham os 3 marcos completos: 7 dias, 20 dias (avaliação de retoque) e 30 dias.',
+        detalhes:
+          'Quando uma tatuagem atinge 20 dias, o alerta aparece automaticamente na Caixa de Entrada com botão de WhatsApp e mensagem pronta para perguntar se será necessário agendar retoque.'
+      },
+      {
+        id: 'v150-5',
+        titulo: 'Conta & Painel Admin > Sugestões de Melhoria, Troca de Senha e Visão Geral',
+        resumo:
+          'Novo menu de conta no avatar do topo com alteração de senha, canal para enviar sugestões de melhoria e Painel Admin Master para gerenciar usuários e filtrar a agenda por tatuador.'
+      }
+    ]
+  },
+  {
     versao: 'v1.4.0',
     dataHora: '08/12/2026 10:55',
-    destaque: true,
     itens: [
       {
         id: 'v140-1',
@@ -27,7 +71,7 @@ export const HISTORICO_VERSOES: VersaoSistema[] = [
         resumo:
           'O botão Mapa ao lado da Visão Geral agora expande a própria fila de dias em linhas contínuas, eliminando a barra de rolagem lateral.',
         detalhes:
-          'Ao expandir, você visualiza 15 ou 30 dias de uma vez no mesmo padrão compacto, com legenda dos estúdios (Baiersart e Red Fox), setas para avançar períodos e a lista de horários do dia logo abaixo.'
+          'Com o mapa expandido, é possível alternar entre 15 e 30 dias, navegar para períodos anteriores ou futuros e visualizar rapidamente os dias livres para agendar com um toque.'
       },
       {
         id: 'v140-2',
@@ -35,7 +79,7 @@ export const HISTORICO_VERSOES: VersaoSistema[] = [
         resumo:
           'Novo botão "Editar Agendamento" ao tocar em um horário marcado para alterar data, hora, estúdio, procedimento ou telefone sem precisar recriar.',
         detalhes:
-          'Qualquer correção feita no nome, WhatsApp ou descrição do procedimento já atualiza automaticamente a ficha vinculada na carteira de Clientes.'
+          'As alterações de nome, telefone ou descrição feitas na edição do agendamento são sincronizadas automaticamente com o cadastro do cliente.'
       },
       {
         id: 'v140-3',
@@ -45,9 +89,9 @@ export const HISTORICO_VERSOES: VersaoSistema[] = [
       },
       {
         id: 'v140-4',
-        titulo: 'Cabeçalho > Menu Rápido da Conta pelas Iniciais',
+        titulo: 'Cabeçalho > Menu Rápido de Conta e Acesso às Novidades',
         resumo:
-          'Toque no círculo com as iniciais do seu usuário no canto superior esquerdo para conferir os dados da conta conectada e acessar a opção de sair com rapidez.'
+          'Novo menu suspenso no avatar do cabeçalho para acessar rapidamente configurações, histórico de novidades e encerrar sessão.'
       }
     ]
   },
@@ -57,41 +101,21 @@ export const HISTORICO_VERSOES: VersaoSistema[] = [
     itens: [
       {
         id: 'v130-1',
-        titulo: 'Meus Clientes > Importar Ficha de Anamnese em PDF',
+        titulo: 'Caixa de Entrada > Controle de Lidas, Reabrir e Ocultar Notificações',
         resumo:
-          'Novo botão "Importar Ficha" na tela de Clientes e dentro do perfil para ler PDFs de anamnese e preencher a ficha virtual automaticamente.',
-        detalhes:
-          'A leitura é feita localmente no navegador sem gastar espaço do Supabase. Dados pessoais, perguntas de saúde e um recorte leve da assinatura entram preenchidos para você apenas conferir e salvar.'
+          'Agora é possível marcar notificações individuais ou em lote como lidas, reabrir pendências e alternar a exibição de itens já revisados.'
       },
       {
         id: 'v130-2',
-        titulo: 'Meus Clientes > Marco de 20 Dias e Lembrete de Retoque',
+        titulo: 'Nova Sessão & Estoque > Controle de Tintas por Batoque (P, M, G, GG)',
         resumo:
-          'A barra de cicatrização agora conta com a marcação de 20 dias e exibe um botão rápido de WhatsApp para lembrar o cliente antes do fim do prazo de 30 dias.',
-        detalhes:
-          'Entre o 20º e o 30º dia após a sessão, aparece o aviso de quantos dias restam junto ao botão "Lembrar Retoque", que já abre o WhatsApp com a mensagem pronta para agendar.'
+          'A baixa de tintas passou a calcular o consumo exato em mL por tamanho de batoque, deduzindo proporcionalmente do frasco aberto e do custo da sessão.'
       },
       {
         id: 'v130-3',
-        titulo: 'Registrar Trabalho > Tempo de Sessão de 30 Minutos (30m)',
+        titulo: 'Meu Dinheiro > Mapa de Dias Trabalhados e Extrato de Custos Fixos',
         resumo:
-          'Adicionada a opção de 30m na etapa de Finalização para registrar flashes e trabalhos rápidos com cálculo exato de rendimento por hora.'
-      },
-      {
-        id: 'v130-4',
-        titulo: 'Gestão de Estoque > Calculadora de Custo por Pacote e Edição Unificada',
-        resumo:
-          'Informe a quantidade e o valor total pago no pacote para o custo unitário ser calculado sozinho — e use a mesma tela limpa para cadastrar ou editar produtos.',
-        detalhes:
-          'Por exemplo: digitando 10 unidades e R$ 18,65 no pacote, o sistema calcula R$ 1,87 por unidade automaticamente. Ao clicar em Admin/Editar em um produto, a mesma tela abre já preenchida.'
-      },
-      {
-        id: 'v130-5',
-        titulo: 'Estoque e Bancada > Tintas por mL, Batoques (P/M/G/GG) e tubo',
-        resumo:
-          'As tintas agora são descontadas por mL de acordo com o batoque usado na sessão, com marcador estilo tubo de tinta ao lado do nome no catálogo.',
-        detalhes:
-          'Na bancada, escolha P (0,5 mL), M (1 mL), G (2 mL) ou GG (4 mL) com custo calculado proporcionalmente por mL. O tubo de tinta muda de verde para amarelo e vermelho (até 5 mL) e vira o próximo frasco automaticamente ao zerar.'
+          'Painel financeiro aprimorado com calendário interativo de 15/30 dias, rendimento por hora e controle de contas fixas e saídas avulsas.'
       }
     ]
   },
@@ -305,7 +329,9 @@ export default function ModalNovidades({
                         >
                           Versão: {v.versao}
                         </p>
-                        <p className="text-[10px] mt-0.5 text-gray-400">{v.dataHora}</p>
+                        <p className="text-[10px] mt-0.5 text-gray-400">
+                          {v.dataHora}
+                        </p>
                       </div>
                     </div>
 
