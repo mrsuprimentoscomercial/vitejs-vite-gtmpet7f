@@ -8,6 +8,13 @@ import {
   obterTemaCor,
   type PerfilUsuario,
 } from './configUsuario';
+import {
+  NOMES_DIAS,
+  calcularDiasDesde,
+  formatarTelefone as formatarTelefoneExibicao,
+  paraLinkWhatsApp,
+  toLocalISO,
+} from './utilsCompartilhados';
 import type { ClientePerfil, Produto } from './types';
 
 interface DashboardProps {
@@ -68,79 +75,6 @@ type CicatrizacaoAtiva = {
   clienteNome: string;
   descricaoTattoo: string;
   dataSessao: string;
-};
-
-const NOMES_DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-
-const toLocalISO = (d: Date) => {
-  const ano = d.getFullYear();
-  const mes = String(d.getMonth() + 1).padStart(2, '0');
-  const dia = String(d.getDate()).padStart(2, '0');
-  return `${ano}-${mes}-${dia}`;
-};
-
-const formatarTelefoneExibicao = (fone: string) => {
-  const nums = (fone || '').replace(/\D/g, '');
-  if (nums.length === 11) {
-    return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
-  }
-  if (nums.length === 10) {
-    return `(${nums.slice(0, 2)}) ${nums.slice(2, 6)}-${nums.slice(6)}`;
-  }
-  return fone;
-};
-
-const parseDataSessao = (dataStr: string): Date | null => {
-  if (!dataStr) return null;
-  const limpo = dataStr.trim();
-
-  if (limpo.includes('/')) {
-    const partes = limpo.split('/');
-    if (partes.length === 3) {
-      const d = new Date(
-        Number(partes[2]),
-        Number(partes[1]) - 1,
-        Number(partes[0])
-      );
-      if (!isNaN(d.getTime())) return d;
-    }
-  }
-
-  if (limpo.includes('-')) {
-    const partes = limpo.split('-');
-    if (partes.length === 3) {
-      const d = new Date(
-        Number(partes[0]),
-        Number(partes[1]) - 1,
-        Number(partes[2])
-      );
-      if (!isNaN(d.getTime())) return d;
-    }
-  }
-
-  return null;
-};
-
-const calcularDiasDesdeSessao = (
-  dataStr: string,
-  referencia: Date
-): number | null => {
-  const dataObj = parseDataSessao(dataStr);
-  if (!dataObj) return null;
-
-  const inicioHoje = new Date(
-    referencia.getFullYear(),
-    referencia.getMonth(),
-    referencia.getDate()
-  ).getTime();
-  const inicioSessao = new Date(
-    dataObj.getFullYear(),
-    dataObj.getMonth(),
-    dataObj.getDate()
-  ).getTime();
-
-  const diff = Math.floor((inicioHoje - inicioSessao) / (1000 * 60 * 60 * 24));
-  return Math.max(0, diff);
 };
 
 const obterEstiloBarra = (dias: number, porcentagem: number) => {
@@ -316,6 +250,7 @@ const Icone = ({
       return null;
   }
 };
+
 export default function Dashboard({
   clientes,
   setClientes,
@@ -389,7 +324,7 @@ export default function Dashboard({
     try {
       localStorage.setItem(chaveInboxLidas, JSON.stringify(proximaLista));
     } catch {
-      // Ignora erro de storage
+      // Storage indisponível
     }
   };
 
@@ -433,7 +368,6 @@ export default function Dashboard({
     return obterInfoEstudio(ag.estudio, dono);
   };
 
-  // Abre automaticamente o pop-up quando vem do botão "Aprovar e Agendar" no Orçamento Rápido
   useEffect(() => {
     if (!rascunhoAgendamento) return;
     setAgendamentoEditando(null);
@@ -475,7 +409,6 @@ export default function Dashboard({
     };
   }, [perfil.id]);
 
-  // Filtra agendamentos conforme seletor Admin no topo
   const agendamentosVisiveis = useMemo(() => {
     if (!isAdmin || usuarioFiltroId === 'todos') return agendamentos;
     return agendamentos.filter((ag) => ag.userId === usuarioFiltroId);
@@ -560,14 +493,13 @@ export default function Dashboard({
     return `${dia}/${mes}`;
   };
 
-  // Calcula notificações de 7, 20 e 30 dias + cicatrizações em andamento (0 a 29 dias)
   const { alertasCicatrizacao, cicatrizacoesEmAndamento } = useMemo(() => {
     const alertas: ItemCicatrizacao[] = [];
     const emAndamento: CicatrizacaoAtiva[] = [];
 
     for (const cli of clientes) {
       for (const s of cli.sessoes) {
-        const dias = calcularDiasDesdeSessao(s.data, hojeDate);
+        const dias = calcularDiasDesde(s.data, hojeDate);
         if (dias === null) continue;
 
         const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
@@ -715,54 +647,34 @@ export default function Dashboard({
     }
     return { produtosCriticos: criticos, produtosEsgotados: esgotados };
   }, [produtos]);
-const enviarMensagemCicatrizacao = (
-  item: ItemCicatrizacao,
-  e?: React.MouseEvent
-) => {
-  e?.stopPropagation();
-  const foneLimpo = (item.telefone || '').replace(/\D/g, '');
-  const numeroDDI = foneLimpo
-    ? foneLimpo.startsWith('55')
-      ? foneLimpo
-      : `55${foneLimpo}`
-    : '';
-  const primeiroNome = item.clienteNome.split(' ')[0];
 
-  let texto = '';
-  if (item.marco === 7) {
-    texto = `Oi ${primeiroNome}! Tudo bem? Já se passaram ${item.diasPassados} dias desde que fizemos sua tattoo (${item.descricaoTattoo}) aqui no *${nomeApp}*. Passando para saber como está a cicatrização e se ficou alguma dúvida nos cuidados!`;
-  } else if (item.marco === 20) {
-    texto = `Oi ${primeiroNome}! Tudo bem? Sua tattoo (${item.descricaoTattoo}) já chegou aos ${item.diasPassados} dias de cicatrização! Como ela está ficando? Se notar alguma falhinha ou quiser me mandar uma foto para avaliarmos se vai precisar de retoque, estou por aqui!`;
-  } else {
-    texto = `Oi ${primeiroNome}! Tudo bem? Sua tattoo (${item.descricaoTattoo}) completou 30 dias e já deve estar 100% cicatrizada! Como ela ficou? Se puder me mandar uma foto dela pronta, vou adorar ver o resultado!`;
-  }
+  const enviarMensagemCicatrizacao = (
+    item: ItemCicatrizacao,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    const primeiroNome = item.clienteNome.split(' ')[0];
 
-  const msg = encodeURIComponent(texto);
-  window.open(
-    numeroDDI
-      ? `https://wa.me/${numeroDDI}?text=${msg}`
-      : `https://wa.me/?text=${msg}`,
-    '_blank'
-  );
-  marcarComoLida(item.id);
-};
+    let texto = '';
+    if (item.marco === 7) {
+      texto = `Oi ${primeiroNome}! Tudo bem? Já se passaram ${item.diasPassados} dias desde que fizemos sua tattoo (${item.descricaoTattoo}) aqui no *${nomeApp}*. Passando para saber como está a cicatrização e se ficou alguma dúvida nos cuidados!`;
+    } else if (item.marco === 20) {
+      texto = `Oi ${primeiroNome}! Tudo bem? Sua tattoo (${item.descricaoTattoo}) já chegou aos ${item.diasPassados} dias de cicatrização! Como ela está ficando? Se notar alguma falhinha ou quiser me mandar uma foto para avaliarmos se vai precisar de retoque, estou por aqui!`;
+    } else {
+      texto = `Oi ${primeiroNome}! Tudo bem? Sua tattoo (${item.descricaoTattoo}) completou 30 dias e já deve estar 100% cicatrizada! Como ela ficou? Se puder me mandar uma foto dela pronta, vou adorar ver o resultado!`;
+    }
 
-const enviarLembreteWhatsAppAgendamento = (ag: Agendamento) => {
-  const cliEncontrado = clientes.find(
-    (c) => c.nome.trim().toLowerCase() === ag.cliente.trim().toLowerCase()
-  );
-  const foneLimpo = cliEncontrado?.telefone
-    ? cliEncontrado.telefone.replace(/\D/g, '')
-    : '';
-  const numeroDDI = foneLimpo
-    ? foneLimpo.startsWith('55')
-      ? foneLimpo
-      : `55${foneLimpo}`
-    : '';
-  const dataFormatada = formatarEtiquetaData(ag.data);
-  const infoEst = obterEstudioDoAgendamento(ag);
-  const msg = encodeURIComponent(
-    `Oi ${
+    window.open(paraLinkWhatsApp(item.telefone || '', texto), '_blank');
+    marcarComoLida(item.id);
+  };
+
+  const enviarLembreteWhatsAppAgendamento = (ag: Agendamento) => {
+    const cliEncontrado = clientes.find(
+      (c) => c.nome.trim().toLowerCase() === ag.cliente.trim().toLowerCase()
+    );
+    const dataFormatada = formatarEtiquetaData(ag.data);
+    const infoEst = obterEstudioDoAgendamento(ag);
+    const texto = `Oi ${
       ag.cliente.split(' ')[0]
     }! Tudo bem? Passando para confirmar nossa sessão (${ag.titulo}) ${
       dataFormatada === 'HOJE' || dataFormatada === 'AMANHÃ'
@@ -770,37 +682,134 @@ const enviarLembreteWhatsAppAgendamento = (ag: Agendamento) => {
         : `no dia ${dataFormatada}`
     } das ${ag.horaInicio} às ${ag.horaFim} no estúdio *${
       infoEst.nome
-    }*. Nos vemos lá!`
-  );
-  window.open(
-    numeroDDI
-      ? `https://wa.me/${numeroDDI}?text=${msg}`
-      : `https://wa.me/?text=${msg}`,
-    '_blank'
-  );
-};
+    }*. Nos vemos lá!`;
 
-const salvarAgendamento = async (e: React.FormEvent) => {
-  e.preventDefault();
-  const nomeLimpo = novoCliente.trim();
-  const foneLimpo = novoTelefone.trim();
-  const tituloLimpo = novoTitulo.trim();
-  const nomeEstudioFinal =
-    novoEstudioSlot === 2 ? perfil.estudio2Nome : perfil.estudio1Nome;
+    window.open(
+      paraLinkWhatsApp(cliEncontrado?.telefone || '', texto),
+      '_blank'
+    );
+  };
 
-  if (!nomeLimpo || !tituloLimpo) {
-    aviso('Preencha o nome do cliente e o procedimento.', 'aviso');
-    return;
-  }
+  const salvarAgendamento = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nomeLimpo = novoCliente.trim();
+    const foneLimpo = novoTelefone.trim();
+    const tituloLimpo = novoTitulo.trim();
+    const nomeEstudioFinal =
+      novoEstudioSlot === 2 ? perfil.estudio2Nome : perfil.estudio1Nome;
 
-  setSalvandoAgenda(true);
-  const lembretesObj = { h24: lemb24h, h12: lemb12h, h6: lemb6h };
+    if (!nomeLimpo || !tituloLimpo) {
+      aviso('Preencha o nome do cliente e o procedimento.', 'aviso');
+      return;
+    }
 
-  // MODO EDIÇÃO: atualiza o agendamento e corrige o cadastro vinculado em Clientes
-  if (agendamentoEditando) {
+    if (novaHoraFim <= novaHoraInicio) {
+      aviso('O horário de término deve ser maior que o horário de início.', 'aviso');
+      return;
+    }
+
+    setSalvandoAgenda(true);
+    const lembretesObj = { h24: lemb24h, h12: lemb12h, h6: lemb6h };
+
+    if (agendamentoEditando) {
+      const { data, error } = await supabase
+        .from('agendamentos')
+        .update({
+          titulo: tituloLimpo,
+          cliente: nomeLimpo,
+          estudio: nomeEstudioFinal,
+          data: novaData,
+          hora_inicio: novaHoraInicio,
+          hora_fim: novaHoraFim,
+          lembretes: lembretesObj,
+        })
+        .eq('id', agendamentoEditando.id)
+        .select()
+        .single();
+
+      if (error || !data) {
+        setSalvandoAgenda(false);
+        aviso(
+          `Erro ao atualizar agendamento: ${error?.message || 'Tente novamente.'}`,
+          'erro'
+        );
+        return;
+      }
+
+      const cliOriginal = clientes.find(
+        (c) =>
+          c.nome.trim().toLowerCase() ===
+          agendamentoEditando.cliente.trim().toLowerCase()
+      );
+      const cliDestino = clienteVinculadoModal || cliOriginal;
+
+      if (cliDestino) {
+        const corrigindoMesmoCliente =
+          !clienteVinculadoModal && Boolean(cliOriginal);
+        const novoNomeCli = corrigindoMesmoCliente
+          ? nomeLimpo
+          : cliDestino.nome;
+        const novoFoneCli = foneLimpo || cliDestino.telefone;
+        const deveAtualizarDesc =
+          !cliDestino.descricaoProcedimento ||
+          cliDestino.descricaoProcedimento === agendamentoEditando.titulo;
+        const novaDescCli = deveAtualizarDesc
+          ? tituloLimpo
+          : cliDestino.descricaoProcedimento;
+
+        await supabase
+          .from('clientes')
+          .update({
+            nome: novoNomeCli,
+            telefone: novoFoneCli,
+            descricao_procedimento: novaDescCli,
+          })
+          .eq('id', cliDestino.id);
+
+        setClientes?.((prev) =>
+          prev.map((c) =>
+            c.id === cliDestino.id
+              ? {
+                  ...c,
+                  nome: novoNomeCli,
+                  telefone: novoFoneCli,
+                  descricaoProcedimento: novaDescCli,
+                }
+              : c
+          )
+        );
+      }
+
+      const itemAtualizado = mapAgendamento({
+        ...data,
+        lembretes: data.lembretes || lembretesObj,
+      });
+
+      setAgendamentos((prev) =>
+        prev
+          .map((a) => (a.id === itemAtualizado.id ? itemAtualizado : a))
+          .sort((a, b) =>
+            `${a.data} ${a.horaInicio}`.localeCompare(
+              `${b.data} ${b.horaInicio}`
+            )
+          )
+      );
+      setDiaSelecionado(novaData);
+
+      if (adicionarNoGoogle) {
+        enviarParaGoogleAgenda(itemAtualizado, nomeEstudioFinal, nomeApp);
+      }
+
+      setSalvandoAgenda(false);
+      fecharModalAgendamento();
+      aviso('Agendamento e cadastro atualizados com sucesso!', 'sucesso');
+      return;
+    }
+
     const { data, error } = await supabase
       .from('agendamentos')
-      .update({
+      .insert({
+        ...(perfil.id ? { user_id: perfil.id } : {}),
         titulo: tituloLimpo,
         cliente: nomeLimpo,
         estudio: nomeEstudioFinal,
@@ -809,582 +818,474 @@ const salvarAgendamento = async (e: React.FormEvent) => {
         hora_fim: novaHoraFim,
         lembretes: lembretesObj,
       })
-      .eq('id', agendamentoEditando.id)
       .select()
       .single();
 
     if (error || !data) {
       setSalvandoAgenda(false);
       aviso(
-        `Erro ao atualizar agendamento: ${error?.message || 'Tente novamente.'}`,
+        `Erro ao salvar agendamento: ${error?.message || 'Tente novamente.'}`,
         'erro'
       );
       return;
     }
 
-    const cliOriginal = clientes.find(
-      (c) =>
-        c.nome.trim().toLowerCase() ===
-        agendamentoEditando.cliente.trim().toLowerCase()
-    );
-    const cliDestino = clienteVinculadoModal || cliOriginal;
-
-    if (cliDestino) {
-      const corrigindoMesmoCliente =
-        !clienteVinculadoModal && Boolean(cliOriginal);
-      const novoNomeCli = corrigindoMesmoCliente
-        ? nomeLimpo
-        : cliDestino.nome;
-      const novoFoneCli = foneLimpo || cliDestino.telefone;
-      const deveAtualizarDesc =
-        !cliDestino.descricaoProcedimento ||
-        cliDestino.descricaoProcedimento === agendamentoEditando.titulo;
-      const novaDescCli = deveAtualizarDesc
-        ? tituloLimpo
-        : cliDestino.descricaoProcedimento;
-
-      await supabase
-        .from('clientes')
-        .update({
-          nome: novoNomeCli,
-          telefone: novoFoneCli,
-          descricao_procedimento: novaDescCli,
-        })
-        .eq('id', cliDestino.id);
-
-      setClientes?.((prev) =>
-        prev.map((c) =>
-          c.id === cliDestino.id
-            ? {
-                ...c,
-                nome: novoNomeCli,
-                telefone: novoFoneCli,
-                descricaoProcedimento: novaDescCli,
-              }
-            : c
-        )
+    if (clienteVinculadoModal) {
+      const foneAtualizado = foneLimpo || clienteVinculadoModal.telefone;
+      const mudouFone = Boolean(
+        foneLimpo && foneLimpo !== clienteVinculadoModal.telefone
       );
+      const novoStatusLead =
+        clienteVinculadoModal.tipo === 'novo' &&
+        clienteVinculadoModal.status === 'Orçamento Aberto'
+          ? 'Agendado'
+          : clienteVinculadoModal.status;
+
+      if (mudouFone || novoStatusLead !== clienteVinculadoModal.status) {
+        await supabase
+          .from('clientes')
+          .update({
+            telefone: foneAtualizado,
+            status: novoStatusLead,
+          })
+          .eq('id', clienteVinculadoModal.id);
+
+        setClientes?.((prev) =>
+          prev.map((c) =>
+            c.id === clienteVinculadoModal.id
+              ? { ...c, telefone: foneAtualizado, status: novoStatusLead }
+              : c
+          )
+        );
+      }
+    } else {
+      const { data: cliCriado } = await supabase
+        .from('clientes')
+        .insert({
+          ...(perfil.id ? { user_id: perfil.id } : {}),
+          nome: nomeLimpo,
+          cpf: '-',
+          nascimento: '-',
+          tipo_sanguineo: 'Não informado',
+          instagram: '-',
+          telefone: foneLimpo || '-',
+          email: '-',
+          cidade: 'Curitiba/PR',
+          servico: 'Tatuagem',
+          descricao_procedimento: tituloLimpo,
+          status: 'Agendado',
+          tipo: 'novo',
+          alertas_saude: [],
+          respostas_resumo: [],
+          assinatura_tipo: 'Pendente de preenchimento',
+        })
+        .select()
+        .single();
+
+      if (cliCriado && setClientes) {
+        const novoPerfil: ClientePerfil = {
+          id: cliCriado.id,
+          nome: cliCriado.nome,
+          cpf: cliCriado.cpf || '-',
+          rg: '',
+          nascimento: cliCriado.nascimento || '-',
+          sexo: '',
+          tipoSanguineo: cliCriado.tipo_sanguineo || 'Não informado',
+          comoConheceu: '',
+          instagram: '',
+          telefone: cliCriado.telefone || '',
+          email: '',
+          cep: '',
+          endereco: '',
+          bairro: '',
+          cidade: cliCriado.cidade || 'Curitiba/PR',
+          servico: cliCriado.servico || 'Tatuagem',
+          regiaoCorpo: '',
+          descricaoProcedimento: cliCriado.descricao_procedimento || '',
+          status: cliCriado.status || 'Agendado',
+          tipo: 'novo',
+          alertasSaude: [],
+          respostasResumo: [],
+          assinaturaTipo: 'Pendente de preenchimento',
+          sessoes: [],
+        };
+        setClientes((prev) => [novoPerfil, ...prev]);
+      }
     }
 
-    const itemAtualizado = mapAgendamento({
+    setSalvandoAgenda(false);
+
+    const item = mapAgendamento({
       ...data,
       lembretes: data.lembretes || lembretesObj,
     });
 
     setAgendamentos((prev) =>
-      prev
-        .map((a) => (a.id === itemAtualizado.id ? itemAtualizado : a))
-        .sort((a, b) =>
-          `${a.data} ${a.horaInicio}`.localeCompare(
-            `${b.data} ${b.horaInicio}`
-          )
-        )
+      [...prev, item].sort((a, b) =>
+        `${a.data} ${a.horaInicio}`.localeCompare(`${b.data} ${b.horaInicio}`)
+      )
     );
     setDiaSelecionado(novaData);
 
     if (adicionarNoGoogle) {
-      enviarParaGoogleAgenda(itemAtualizado, nomeEstudioFinal, nomeApp);
+      enviarParaGoogleAgenda(item, nomeEstudioFinal, nomeApp);
     }
 
-    setSalvandoAgenda(false);
+    setNovoCliente('');
+    setNovoTelefone('');
+    setNovoTitulo('');
+    setAdicionarNoGoogle(false);
     fecharModalAgendamento();
-    aviso('Agendamento e cadastro atualizados com sucesso!', 'sucesso');
-    return;
-  }
+    aviso('Horário agendado e cliente vinculado com sucesso!', 'sucesso');
+  };
 
-  // MODO CRIAÇÃO
-  const { data, error } = await supabase
-    .from('agendamentos')
-    .insert({
-      ...(perfil.id ? { user_id: perfil.id } : {}),
-      titulo: tituloLimpo,
-      cliente: nomeLimpo,
-      estudio: nomeEstudioFinal,
-      data: novaData,
-      hora_inicio: novaHoraInicio,
-      hora_fim: novaHoraFim,
-      lembretes: lembretesObj,
-    })
-    .select()
-    .single();
+  const removerAgendamento = (id: number) => {
+    confirmar({
+      titulo: 'Cancelar horário',
+      mensagem: 'Tem certeza que deseja cancelar este horário?',
+      textoConfirmar: 'Sim, cancelar',
+      onConfirmar: async () => {
+        const { error } = await supabase
+          .from('agendamentos')
+          .delete()
+          .eq('id', id);
+        if (error) {
+          aviso(`Erro ao cancelar horário: ${error.message}`, 'erro');
+          return;
+        }
 
-  if (error || !data) {
-    setSalvandoAgenda(false);
-    aviso(
-      `Erro ao salvar agendamento: ${error?.message || 'Tente novamente.'}`,
-      'erro'
-    );
-    return;
-  }
+        setAgendamentos((prev) => prev.filter((a) => a.id !== id));
+        setAgendamentoAtivo(null);
+        aviso('Horário cancelado com sucesso!', 'sucesso');
+      },
+    });
+  };
 
-  // Vincula ou cria o cadastro do cliente automaticamente na tabela clientes
-  if (clienteVinculadoModal) {
-    const foneAtualizado = foneLimpo || clienteVinculadoModal.telefone;
-    const mudouFone = Boolean(
-      foneLimpo && foneLimpo !== clienteVinculadoModal.telefone
-    );
-    const novoStatusLead =
-      clienteVinculadoModal.tipo === 'novo' &&
-      clienteVinculadoModal.status === 'Orçamento Aberto'
-        ? 'Agendado'
-        : clienteVinculadoModal.status;
-
-    if (mudouFone || novoStatusLead !== clienteVinculadoModal.status) {
-      await supabase
-        .from('clientes')
-        .update({
-          telefone: foneAtualizado,
-          status: novoStatusLead,
-        })
-        .eq('id', clienteVinculadoModal.id);
-
-      setClientes?.((prev) =>
-        prev.map((c) =>
-          c.id === clienteVinculadoModal.id
-            ? { ...c, telefone: foneAtualizado, status: novoStatusLead }
-            : c
-        )
-      );
-    }
-  } else {
-    const { data: cliCriado } = await supabase
-      .from('clientes')
-      .insert({
-        ...(perfil.id ? { user_id: perfil.id } : {}),
-        nome: nomeLimpo,
-        cpf: '-',
-        nascimento: '-',
-        tipo_sanguineo: 'Não informado',
-        instagram: '-',
-        telefone: foneLimpo || '-',
-        email: '-',
-        cidade: 'Curitiba/PR',
-        servico: 'Tatuagem',
-        descricao_procedimento: tituloLimpo,
-        status: 'Agendado',
-        tipo: 'novo',
-        alertas_saude: [],
-        respostas_resumo: [],
-        assinatura_tipo: 'Pendente de preenchimento',
-      })
-      .select()
-      .single();
-
-    if (cliCriado && setClientes) {
-      const novoPerfil: ClientePerfil = {
-        id: cliCriado.id,
-        nome: cliCriado.nome,
-        cpf: cliCriado.cpf || '-',
-        rg: '',
-        nascimento: cliCriado.nascimento || '-',
-        sexo: '',
-        tipoSanguineo: cliCriado.tipo_sanguineo || 'Não informado',
-        comoConheceu: '',
-        instagram: '',
-        telefone: cliCriado.telefone || '',
-        email: '',
-        cep: '',
-        endereco: '',
-        bairro: '',
-        cidade: cliCriado.cidade || 'Curitiba/PR',
-        servico: cliCriado.servico || 'Tatuagem',
-        regiaoCorpo: '',
-        descricaoProcedimento: cliCriado.descricao_procedimento || '',
-        status: cliCriado.status || 'Agendado',
-        tipo: 'novo',
-        alertasSaude: [],
-        respostasResumo: [],
-        assinaturaTipo: 'Pendente de preenchimento',
-        sessoes: [],
-      };
-      setClientes((prev) => [novoPerfil, ...prev]);
-    }
-  }
-
-  setSalvandoAgenda(false);
-
-  const item = mapAgendamento({
-    ...data,
-    lembretes: data.lembretes || lembretesObj,
-  });
-
-  setAgendamentos((prev) =>
-    [...prev, item].sort((a, b) =>
-      `${a.data} ${a.horaInicio}`.localeCompare(`${b.data} ${b.horaInicio}`)
-    )
-  );
-  setDiaSelecionado(novaData);
-
-  if (adicionarNoGoogle) {
-    enviarParaGoogleAgenda(item, nomeEstudioFinal, nomeApp);
-  }
-
-  setNovoCliente('');
-  setNovoTelefone('');
-  setNovoTitulo('');
-  setAdicionarNoGoogle(false);
-  fecharModalAgendamento();
-  aviso('Horário agendado e cliente vinculado com sucesso!', 'sucesso');
-};
-
-const removerAgendamento = (id: number) => {
-  confirmar({
-    titulo: 'Cancelar horário',
-    mensagem: 'Tem certeza que deseja cancelar este horário?',
-    textoConfirmar: 'Sim, cancelar',
-    onConfirmar: async () => {
-      const { error } = await supabase
-        .from('agendamentos')
-        .delete()
-        .eq('id', id);
-      if (error) {
-        aviso(`Erro ao cancelar horário: ${error.message}`, 'erro');
-        return;
-      }
-
-      setAgendamentos((prev) => prev.filter((a) => a.id !== id));
-      setAgendamentoAtivo(null);
-      aviso('Horário cancelado com sucesso!', 'sucesso');
-    },
-  });
-};
-
-return (
-  <div className="space-y-6 pb-8 animate-in fade-in max-w-4xl mx-auto">
-    {/* 1. AGENDA DO ESTÚDIO */}
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50/70 to-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
-              <Icone tipo="calendario" className="w-5 h-5 text-blue-600" />
-              <span>Agenda do Estúdio</span>
-            </h3>
-            {isAdmin && usuarioFiltroId === 'todos' && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                Admin: Todos
-              </span>
-            )}
+  return (
+    <div className="space-y-6 pb-8 animate-in fade-in max-w-4xl mx-auto">
+      {/* 1. AGENDA DO ESTÚDIO */}
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50/70 to-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
+                <Icone tipo="calendario" className="w-5 h-5 text-blue-600" />
+                <span>Agenda do Estúdio</span>
+              </h3>
+              {isAdmin && usuarioFiltroId === 'todos' && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                  Admin: Todos
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Toque em um horário para ações ou em um dia livre para agendar
+            </p>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Toque em um horário para ações ou em um dia livre para agendar
-          </p>
+          <button
+            type="button"
+            onClick={() => abrirModalNovoAgendamento()}
+            className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-blue-700 shadow-xs transition-transform active:scale-95 shrink-0"
+          >
+            + Agendar Novo
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => abrirModalNovoAgendamento()}
-          className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-blue-700 shadow-xs transition-transform active:scale-95 shrink-0"
-        >
-          + Agendar Novo
-        </button>
-      </div>
 
-      <div
-        className={`bg-gray-50/50 border-b border-gray-100 p-3.5 transition-all ${
-          gavetaMapaAberta ? '' : 'overflow-x-auto'
-        }`}
-      >
         <div
-          className={`flex gap-2 ${
-            gavetaMapaAberta ? 'flex-wrap' : 'min-w-max'
+          className={`bg-gray-50/50 border-b border-gray-100 p-3.5 transition-all ${
+            gavetaMapaAberta ? '' : 'overflow-x-auto'
           }`}
         >
-          {/* Botão Visão Geral */}
-          <button
-            type="button"
-            onClick={() => setDiaSelecionado('todos')}
-            className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-center border-2 transition-all shrink-0 ${
-              diaSelecionado === 'todos'
-                ? 'border-blue-600 bg-blue-50/80 text-blue-700 shadow-xs'
-                : 'border-gray-200 bg-white text-gray-500 hover:border-blue-200'
+          <div
+            className={`flex gap-2 ${
+              gavetaMapaAberta ? 'flex-wrap' : 'min-w-max'
             }`}
           >
-            <span className="text-[10px] font-bold uppercase tracking-wider mb-1">
-              Visão
-            </span>
-            <span className="text-sm font-black leading-none">Geral</span>
-          </button>
-
-          {/* Botão Abrir / Fechar Grade de Quadradinhos */}
-          <button
-            type="button"
-            onClick={() => {
-              setGavetaMapaAberta((prev) => {
-                if (prev) setDeslocamentoMapa(0);
-                return !prev;
-              });
-            }}
-            title={
-              gavetaMapaAberta
-                ? 'Recolher calendário em linha'
-                : 'Expandir próximos dias abaixo'
-            }
-            className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-center border-2 transition-all shrink-0 ${
-              gavetaMapaAberta
-                ? 'border-gray-900 bg-gray-900 text-white shadow-xs'
-                : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'
-            }`}
-          >
-            <span
-              className={`text-[10px] font-bold uppercase tracking-wider mb-1 ${
-                gavetaMapaAberta ? 'text-gray-300' : 'text-gray-400'
-              }`}
-            >
-              {gavetaMapaAberta ? 'Fechar' : 'Mapa'}
-            </span>
-            <span className="text-sm font-black leading-none">
-              {gavetaMapaAberta ? '▴' : `${periodoMapa}d ▾`}
-            </span>
-          </button>
-
-          {/* Quadradinhos contínuos dos dias (quebram linha quando aberto) */}
-          {calendarioDias.map((dia) => {
-            const isSelecionado = diaSelecionado === dia.iso;
-            const isHoje = dia.iso === hojeISO;
-            const temAlgum = dia.temEst1 || dia.temEst2;
-
-            return (
-              <button
-                key={dia.iso}
-                type="button"
-                onClick={() => {
-                  setDiaSelecionado(dia.iso);
-                  if (!temAlgum) {
-                    abrirModalNovoAgendamento(dia.iso);
-                  }
-                }}
-                title={
-                  temAlgum
-                    ? 'Ver horários desta data'
-                    : 'Dia livre — toque para agendar'
-                }
-                className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-between border-2 transition-all shrink-0 ${
-                  isSelecionado
-                    ? 'border-blue-600 bg-blue-50/80 text-blue-700 shadow-xs'
-                    : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'
-                }`}
-              >
-                <span
-                  className={`text-[10px] font-bold uppercase tracking-wider mb-1 ${
-                    isSelecionado
-                      ? 'text-blue-700'
-                      : isHoje
-                      ? 'text-blue-600'
-                      : 'text-gray-400'
-                  }`}
-                >
-                  {isHoje ? 'Hoje' : dia.diaSemana}
-                </span>
-
-                <span className="text-lg font-black leading-none">
-                  {dia.diaMes}
-                  {dia.mostrarMes && (
-                    <span className="text-[10px] font-bold text-gray-400 ml-0.5">
-                      /{dia.mesCurto}
-                    </span>
-                  )}
-                </span>
-
-                <div className="h-2.5 flex items-end justify-center mt-1.5">
-                  {temAlgum &&
-                    (dia.temEst1 && dia.temEst2 ? (
-                      <span className="w-6 h-1.5 rounded-full overflow-hidden flex shadow-2xs">
-                        <span className={`w-1/2 h-full ${temaEst1.bolinha}`} />
-                        <span className={`w-1/2 h-full ${temaEst2.bolinha}`} />
-                      </span>
-                    ) : dia.temEst1 ? (
-                      <span
-                        className={`w-5 h-1.5 rounded-full transition-all ${temaEst1.bolinha}`}
-                      />
-                    ) : (
-                      <span
-                        className={`w-5 h-1.5 rounded-full transition-all ${temaEst2.bolinha}`}
-                      />
-                    ))}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* BARRA INFERIOR COM LEGENDAS DINÂMICAS E CONTROLES */}
-        {gavetaMapaAberta && (
-          <div className="mt-3.5 pt-3 border-t border-gray-200/80 flex flex-wrap items-center justify-between gap-3 animate-in fade-in">
-            <div className="flex items-center gap-3.5 flex-wrap text-[11px] text-gray-500 font-semibold">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className={`w-3.5 h-1.5 rounded-full inline-block ${temaEst1.bolinha}`}
-                />
-                {perfil.estudio1Nome}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className={`w-3.5 h-1.5 rounded-full inline-block ${temaEst2.bolinha}`}
-                />
-                {perfil.estudio2Nome}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded border border-gray-300 bg-white inline-block" />
-                Dia livre (toque p/ agendar)
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 ml-auto">
-              <div className="inline-flex bg-white p-0.5 rounded-lg border border-gray-200">
-                <button
-                  type="button"
-                  onClick={() => setPeriodoMapa(15)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
-                    periodoMapa === 15
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  15 dias
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPeriodoMapa(30)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
-                    periodoMapa === 30
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  30 dias
-                </button>
-              </div>
-
-              <div className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDeslocamentoMapa((prev) => prev - periodoMapa)
-                  }
-                  className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 font-bold text-xs flex items-center justify-center"
-                  title="Período anterior"
-                >
-                  ‹
-                </button>
-                {deslocamentoMapa !== 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeslocamentoMapa(0);
-                      setDiaSelecionado(hojeISO);
-                    }}
-                    className="px-2 h-7 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 font-bold text-[11px]"
-                  >
-                    Hoje
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDeslocamentoMapa((prev) => prev + periodoMapa)
-                  }
-                  className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 font-bold text-xs flex items-center justify-center"
-                  title="Próximo período"
-                >
-                  ›
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="divide-y divide-gray-100">
-        {carregandoAgenda ? (
-          <div className="p-8 text-center text-gray-400 text-sm">
-            Carregando agenda...
-          </div>
-        ) : agendamentosExibidos.length === 0 ? (
-          <div className="p-8 text-center space-y-3">
-            <p className="text-gray-400 text-sm">
-              Nenhum horário marcado para esta data.
-            </p>
             <button
               type="button"
-              onClick={() =>
-                abrirModalNovoAgendamento(
-                  diaSelecionado !== 'todos' ? diaSelecionado : hojeISO
-                )
-              }
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-2 rounded-lg transition-colors"
+              onClick={() => setDiaSelecionado('todos')}
+              className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-center border-2 transition-all shrink-0 ${
+                diaSelecionado === 'todos'
+                  ? 'border-blue-600 bg-blue-50/80 text-blue-700 shadow-xs'
+                  : 'border-gray-200 bg-white text-gray-500 hover:border-blue-200'
+              }`}
             >
-              + Agendar neste dia
+              <span className="text-[10px] font-bold uppercase tracking-wider mb-1">
+                Visão
+              </span>
+              <span className="text-sm font-black leading-none">Geral</span>
             </button>
-          </div>
-        ) : (
-          agendamentosExibidos.map((ag) => {
-            const ehHoje = ag.data === hojeISO;
-            const dono = obterDonoAgendamento(ag);
-            const infoEst = obterInfoEstudio(ag.estudio, dono);
-            const mostrarTagDono =
-              isAdmin && usuarioFiltroId === 'todos' && ag.userId;
 
-            return (
-              <div
-                key={ag.id}
-                onClick={() => setAgendamentoAtivo(ag)}
-                className="p-5 flex items-center justify-between gap-3 hover:bg-blue-50/30 cursor-pointer transition-colors group"
+            <button
+              type="button"
+              onClick={() => {
+                setGavetaMapaAberta((prev) => {
+                  if (prev) setDeslocamentoMapa(0);
+                  return !prev;
+                });
+              }}
+              title={
+                gavetaMapaAberta
+                  ? 'Recolher calendário em linha'
+                  : 'Expandir próximos dias abaixo'
+              }
+              className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-center border-2 transition-all shrink-0 ${
+                gavetaMapaAberta
+                  ? 'border-gray-900 bg-gray-900 text-white shadow-xs'
+                  : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'
+              }`}
+            >
+              <span
+                className={`text-[10px] font-bold uppercase tracking-wider mb-1 ${
+                  gavetaMapaAberta ? 'text-gray-300' : 'text-gray-400'
+                }`}
               >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div
-                    className={`w-1.5 self-stretch rounded-full shrink-0 ${infoEst.tema.barraLateral}`}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="font-bold text-gray-800 text-base leading-tight group-hover:text-blue-700 transition-colors">
-                        {ag.titulo}
-                      </h4>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${infoEst.tema.badge}`}
-                      >
-                        {infoEst.nome}
-                      </span>
-                      {mostrarTagDono && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                          {dono.nomeExibicao || dono.email || 'Tatuador'}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-500 mt-0.5 truncate">
-                      Com{' '}
-                      <strong className="text-gray-700">{ag.cliente}</strong>
-                    </p>
-                  </div>
-                </div>
+                {gavetaMapaAberta ? 'Fechar' : 'Mapa'}
+              </span>
+              <span className="text-sm font-black leading-none">
+                {gavetaMapaAberta ? '▴' : `${periodoMapa}d ▾`}
+              </span>
+            </button>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right">
-                    <span
-                      className={`text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded ${
-                        ehHoje
-                          ? 'bg-green-100 text-green-800'
-                          : 'bg-gray-100 text-gray-700'
+            {calendarioDias.map((dia) => {
+              const isSelecionado = diaSelecionado === dia.iso;
+              const isHoje = dia.iso === hojeISO;
+              const temAlgum = dia.temEst1 || dia.temEst2;
+
+              return (
+                <button
+                  key={dia.iso}
+                  type="button"
+                  onClick={() => {
+                    setDiaSelecionado(dia.iso);
+                    if (!temAlgum) {
+                      abrirModalNovoAgendamento(dia.iso);
+                    }
+                  }}
+                  title={
+                    temAlgum
+                      ? 'Ver horários desta data'
+                      : 'Dia livre — toque para agendar'
+                  }
+                  className={`w-16 pt-2.5 pb-2 rounded-xl flex flex-col items-center justify-between border-2 transition-all shrink-0 ${
+                    isSelecionado
+                      ? 'border-blue-600 bg-blue-50/80 text-blue-700 shadow-xs'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider mb-1 ${
+                      isSelecionado
+                        ? 'text-blue-700'
+                        : isHoje
+                        ? 'text-blue-600'
+                        : 'text-gray-400'
+                    }`}
+                  >
+                    {isHoje ? 'Hoje' : dia.diaSemana}
+                  </span>
+
+                  <span className="text-lg font-black leading-none">
+                    {dia.diaMes}
+                    {dia.mostrarMes && (
+                      <span className="text-[10px] font-bold text-gray-400 ml-0.5">
+                        /{dia.mesCurto}
+                      </span>
+                    )}
+                  </span>
+
+                  <div className="h-2.5 flex items-end justify-center mt-1.5">
+                    {temAlgum &&
+                      (dia.temEst1 && dia.temEst2 ? (
+                        <span className="w-6 h-1.5 rounded-full overflow-hidden flex shadow-2xs">
+                          <span className={`w-1/2 h-full ${temaEst1.bolinha}`} />
+                          <span className={`w-1/2 h-full ${temaEst2.bolinha}`} />
+                        </span>
+                      ) : dia.temEst1 ? (
+                        <span
+                          className={`w-5 h-1.5 rounded-full transition-all ${temaEst1.bolinha}`}
+                        />
+                      ) : (
+                        <span
+                          className={`w-5 h-1.5 rounded-full transition-all ${temaEst2.bolinha}`}
+                        />
+                      ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {gavetaMapaAberta && (
+            <div className="mt-3.5 pt-3 border-t border-gray-200/80 flex flex-wrap items-center justify-between gap-3 animate-in fade-in">
+              <div className="flex items-center gap-3.5 flex-wrap text-[11px] text-gray-500 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`w-3.5 h-1.5 rounded-full inline-block ${temaEst1.bolinha}`}
+                  />
+                  {perfil.estudio1Nome}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`w-3.5 h-1.5 rounded-full inline-block ${temaEst2.bolinha}`}
+                  />
+                  {perfil.estudio2Nome}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded border border-gray-300 bg-white inline-block" />
+                  Dia livre (toque p/ agendar)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                <div className="inline-flex bg-white p-0.5 rounded-lg border border-gray-200">
+                  {([15, 30] as const).map((dias) => (
+                    <button
+                      key={dias}
+                      type="button"
+                      onClick={() => setPeriodoMapa(dias)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                        periodoMapa === dias
+                          ? 'bg-blue-600 text-white'
+                          : 'text-gray-500 hover:text-gray-800'
                       }`}
                     >
-                      {formatarEtiquetaData(ag.data)}
-                    </span>
-                    <p className="text-sm text-gray-500 font-medium mt-0.5">
-                      {ag.horaInicio} - {ag.horaFim}
-                    </p>
-                  </div>
-                  <Icone
-                    tipo="seta"
-                    className="w-4 h-4 text-gray-300 group-hover:text-blue-500 transition-colors"
-                  />
+                      {dias} dias
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeslocamentoMapa((prev) => prev - periodoMapa)
+                    }
+                    className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 font-bold text-xs flex items-center justify-center"
+                    title="Período anterior"
+                  >
+                    ‹
+                  </button>
+                  {deslocamentoMapa !== 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeslocamentoMapa(0);
+                        setDiaSelecionado(hojeISO);
+                      }}
+                      className="px-2 h-7 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 font-bold text-[11px]"
+                    >
+                      Hoje
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeslocamentoMapa((prev) => prev + periodoMapa)
+                    }
+                    className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 font-bold text-xs flex items-center justify-center"
+                    title="Próximo período"
+                  >
+                    ›
+                  </button>
                 </div>
               </div>
-            );
-          })
-        )}
+            </div>
+          )}
+        </div>
+
+        <div className="divide-y divide-gray-100">
+          {carregandoAgenda ? (
+            <div className="p-8 text-center text-gray-400 text-sm">
+              Carregando agenda...
+            </div>
+          ) : agendamentosExibidos.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <p className="text-gray-400 text-sm">
+                Nenhum horário marcado para esta data.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  abrirModalNovoAgendamento(
+                    diaSelecionado !== 'todos' ? diaSelecionado : hojeISO
+                  )
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-2 rounded-lg transition-colors"
+              >
+                + Agendar neste dia
+              </button>
+            </div>
+          ) : (
+            agendamentosExibidos.map((ag) => {
+              const ehHoje = ag.data === hojeISO;
+              const dono = obterDonoAgendamento(ag);
+              const infoEst = obterInfoEstudio(ag.estudio, dono);
+              const mostrarTagDono =
+                isAdmin && usuarioFiltroId === 'todos' && ag.userId;
+
+              return (
+                <div
+                  key={ag.id}
+                  onClick={() => setAgendamentoAtivo(ag)}
+                  className="p-5 flex items-center justify-between gap-3 hover:bg-blue-50/30 cursor-pointer transition-colors group"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div
+                      className={`w-1.5 self-stretch rounded-full shrink-0 ${infoEst.tema.barraLateral}`}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-gray-800 text-base leading-tight group-hover:text-blue-700 transition-colors">
+                          {ag.titulo}
+                        </h4>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${infoEst.tema.badge}`}
+                        >
+                          {infoEst.nome}
+                        </span>
+                        {mostrarTagDono && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                            {dono.nomeExibicao || dono.email || 'Tatuador'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-gray-500 mt-0.5 truncate">
+                        Com{' '}
+                        <strong className="text-gray-700">{ag.cliente}</strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <span
+                        className={`text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded ${
+                          ehHoje
+                            ? 'bg-green-100 text-green-800'
+                            : 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {formatarEtiquetaData(ag.data)}
+                      </span>
+                      <p className="text-sm text-gray-500 font-medium mt-0.5">
+                        {ag.horaInicio} - {ag.horaFim}
+                      </p>
+                    </div>
+                    <Icone
+                      tipo="seta"
+                      className="w-4 h-4 text-gray-300 group-hover:text-blue-500 transition-colors"
+                    />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
-    </div>
-{/* 2. CAIXA DE ENTRADA (FEED DE NOTIFICAÇÕES) */}
-{(() => {
+
+      {/* 2. CAIXA DE ENTRADA (FEED DE NOTIFICAÇÕES) */}
+      {(() => {
         const todosIdsInbox = [
           ...orcamentosPendentes.map((cli) => `orc-${cli.id}`),
           ...fichasParaRevisar.map((cli) => `fic-${cli.id}`),
@@ -1503,7 +1404,6 @@ return (
                 </div>
               ) : (
                 <>
-                  {/* ORÇAMENTOS PENDENTES */}
                   {orcamentosVisiveis.map((cli) => {
                     const idItem = `orc-${cli.id}`;
                     const lida = notificacoesLidas.includes(idItem);
@@ -1571,7 +1471,6 @@ return (
                     );
                   })}
 
-                  {/* FICHAS DE ANAMNESE RECEBIDAS */}
                   {fichasVisiveis.map((cli) => {
                     const idItem = `fic-${cli.id}`;
                     const lida = notificacoesLidas.includes(idItem);
@@ -1635,7 +1534,6 @@ return (
                     );
                   })}
 
-                  {/* NOTIFICAÇÕES DE CICATRIZAÇÃO: MARCOS DE 7, 20 E 30 DIAS */}
                   {cicatrizacoesVisiveis.map((item) => {
                     const lida = notificacoesLidas.includes(item.id);
                     const ehVinte = item.marco === 20;
@@ -1841,7 +1739,6 @@ return (
             </div>
           )}
 
-          {/* RADAR DE CICATRIZAÇÕES ATIVAS (0 A 29 DIAS) */}
           {cicatrizacoesEmAndamento.length > 0 && (
             <div className="bg-amber-50/60 border border-amber-200 rounded-xl overflow-hidden transition-all">
               <button
@@ -1942,8 +1839,9 @@ return (
           )}
         </div>
       </div>
-    {/* MODAL DE AÇÕES DO AGENDAMENTO */}
-    {agendamentoAtivo &&
+
+      {/* MODAL DE AÇÕES DO AGENDAMENTO */}
+      {agendamentoAtivo &&
         (() => {
           const cliAgendamento = clientes.find(
             (c) =>
@@ -1974,7 +1872,6 @@ return (
                 onClick={(e) => e.stopPropagation()}
                 className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-gray-200 overflow-hidden animate-in zoom-in-95"
               >
-                {/* CABEÇALHO LIMPO */}
                 <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -2013,7 +1910,6 @@ return (
                   </button>
                 </div>
 
-                {/* CORPO COM CARD DE RESUMO + GRADE 2x2 */}
                 <div className="p-5 space-y-4">
                   <div className="bg-gray-50 p-3.5 rounded-xl border border-gray-200/80 space-y-1.5 text-xs">
                     <p className="text-gray-700">
@@ -2242,7 +2138,6 @@ return (
                 />
               </div>
 
-              {/* ESTÚDIO COM NOMES E CORES DINÂMICAS */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -2342,69 +2237,36 @@ return (
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                  <label
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg border-2 cursor-pointer transition-colors ${
-                      lemb24h
-                        ? 'border-purple-500 bg-purple-50'
-                        : 'border-gray-200 bg-gray-50 hover:border-purple-200'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={lemb24h}
-                      onChange={(e) => setLemb24h(e.target.checked)}
-                      className="hidden"
-                    />
-                    <span
-                      className={`text-xs font-bold ${
-                        lemb24h ? 'text-purple-700' : 'text-gray-500'
+                  {(
+                    [
+                      ['24 horas', lemb24h, setLemb24h],
+                      ['12 horas', lemb12h, setLemb12h],
+                      ['6 horas', lemb6h, setLemb6h],
+                    ] as const
+                  ).map(([rotulo, ativo, setter]) => (
+                    <label
+                      key={rotulo}
+                      className={`flex flex-col items-center justify-center p-2 rounded-lg border-2 cursor-pointer transition-colors ${
+                        ativo
+                          ? 'border-purple-500 bg-purple-50'
+                          : 'border-gray-200 bg-gray-50 hover:border-purple-200'
                       }`}
                     >
-                      24 horas
-                    </span>
-                  </label>
-                  <label
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg border-2 cursor-pointer transition-colors ${
-                      lemb12h
-                        ? 'border-purple-500 bg-purple-50'
-                        : 'border-gray-200 bg-gray-50 hover:border-purple-200'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={lemb12h}
-                      onChange={(e) => setLemb12h(e.target.checked)}
-                      className="hidden"
-                    />
-                    <span
-                      className={`text-xs font-bold ${
-                        lemb12h ? 'text-purple-700' : 'text-gray-500'
-                      }`}
-                    >
-                      12 horas
-                    </span>
-                  </label>
-                  <label
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg border-2 cursor-pointer transition-colors ${
-                      lemb6h
-                        ? 'border-purple-500 bg-purple-50'
-                        : 'border-gray-200 bg-gray-50 hover:border-purple-200'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={lemb6h}
-                      onChange={(e) => setLemb6h(e.target.checked)}
-                      className="hidden"
-                    />
-                    <span
-                      className={`text-xs font-bold ${
-                        lemb6h ? 'text-purple-700' : 'text-gray-500'
-                      }`}
-                    >
-                      6 horas
-                    </span>
-                  </label>
+                      <input
+                        type="checkbox"
+                        checked={ativo}
+                        onChange={(e) => setter(e.target.checked)}
+                        className="hidden"
+                      />
+                      <span
+                        className={`text-xs font-bold ${
+                          ativo ? 'text-purple-700' : 'text-gray-500'
+                        }`}
+                      >
+                        {rotulo}
+                      </span>
+                    </label>
+                  ))}
                 </div>
               </div>
             </div>

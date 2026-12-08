@@ -8,6 +8,7 @@ import {
   obterTemaCor,
   type PerfilUsuario,
 } from './configUsuario';
+import { detectarVolumeMlPeloNome, mapClienteRow } from './utilsCompartilhados';
 import type { ClientePerfil, Produto, SessaoHistorico } from './types';
 
 interface NovaSessaoProps {
@@ -24,7 +25,7 @@ interface NovaSessaoProps {
     clienteId: number,
     novaSessao: SessaoHistorico,
     materiaisGastos: { [produtoId: number]: number }
-  ) => void;
+  ) => void | Promise<void>;
   onVoltar?: () => void;
 }
 
@@ -59,23 +60,41 @@ const formatarMl = (valor: number) => {
   return Number.isInteger(arred) ? String(arred) : arred.toFixed(1).replace('.', ',');
 };
 
-const obterVolumeTinta = (prod: Produto): number => {
-  if (prod.volumeFrascoMl && prod.volumeFrascoMl > 0) return prod.volumeFrascoMl;
-  const m = (prod.nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
-  if (m) {
-    const val = parseFloat(m[1].replace(',', '.'));
-    if (val > 0) return val;
-  }
-  return 30;
-};
+const obterVolumeTinta = (prod: Produto): number =>
+  prod.volumeFrascoMl && prod.volumeFrascoMl > 0
+    ? prod.volumeFrascoMl
+    : detectarVolumeMlPeloNome(prod.nome);
 
-const calcularCustoMaterial = (prod: Produto, qtdOuMl: number): number => {
-  if (prod.categoria === 'Tintas') {
-    const volume = obterVolumeTinta(prod);
-    return (prod.custoUnitario / volume) * qtdOuMl;
-  }
-  return prod.custoUnitario * qtdOuMl;
-};
+const calcularCustoMaterial = (prod: Produto, qtdOuMl: number): number =>
+  prod.categoria === 'Tintas'
+    ? (prod.custoUnitario / obterVolumeTinta(prod)) * qtdOuMl
+    : prod.custoUnitario * qtdOuMl;
+
+const montarColunasFicha = (dados: any, status: string, base?: ClientePerfil) => ({
+  nome: dados.nome || base?.nome,
+  cpf: dados.cpf,
+  rg: dados.rg,
+  nascimento: dados.nascimento,
+  sexo: dados.sexo,
+  tipo_sanguineo: dados.tipoSanguineo,
+  como_conheceu: dados.comoConheceu,
+  instagram: dados.instagram || base?.instagram || '-',
+  telefone: dados.telefone || base?.telefone,
+  email: dados.email,
+  cep: dados.cep,
+  endereco: dados.endereco,
+  bairro: dados.bairro,
+  cidade: dados.cidade || base?.cidade,
+  servico: dados.servico,
+  regiao_corpo: dados.regiaoCorpo || base?.regiaoCorpo || '',
+  descricao_procedimento:
+    dados.descricaoProcedimento || base?.descricaoProcedimento || '',
+  status,
+  alertas_saude: dados.alertasSaude || [],
+  respostas_resumo: dados.respostasResumo || [],
+  assinatura_tipo: dados.assinaturaTipo,
+  assinatura_img: dados.assinaturaImg || null,
+});
 
 export default function NovaSessao({
   clientes,
@@ -104,25 +123,22 @@ export default function NovaSessao({
   const [modoCadastro, setModoCadastro] = useState<'nenhum' | 'opcoes' | 'formulario'>('nenhum');
   const [preenchendoFichaExistente, setPreenchendoFichaExistente] = useState(false);
 
-  const fichaPendente = clienteSelecionado
-    ? clienteSelecionado.respostasResumo.length === 0 ||
-      clienteSelecionado.assinaturaTipo === 'Pendente de preenchimento'
-    : false;
-
-  // 0 = nenhum selecionado, 1 = Estúdio Principal, 2 = Estúdio Secundário
   const [estudioSlot, setEstudioSlot] = useState<0 | 1 | 2>(0);
   const [descricaoTattoo, setDescricaoTattoo] = useState('');
   const [regiaoTattoo, setRegiaoTattoo] = useState('');
   const [fotoRefAmpliada, setFotoRefAmpliada] = useState<string | null>(null);
 
-  const nomeEstudioAtivo =
-    estudioSlot === 1
-      ? perfil.estudio1Nome
-      : estudioSlot === 2
-      ? perfil.estudio2Nome
-      : '';
+  const fichaPendente = clienteSelecionado
+    ? clienteSelecionado.respostasResumo.length === 0 ||
+      clienteSelecionado.assinaturaTipo === 'Pendente de preenchimento'
+    : false;
 
-  // Para produtos normais = unidades; para Tintas = mL consumidos
+  // Anamnese é obrigatória para o Estúdio 1, mas opcional para o Estúdio 2 (ex.: Red Fox / GestãoInk)
+  const exigirFicha = fichaPendente && estudioSlot !== 2;
+
+  const nomeEstudioAtivo =
+    estudioSlot === 1 ? perfil.estudio1Nome : estudioSlot === 2 ? perfil.estudio2Nome : '';
+
   const [materiaisSelecionados, setMateriaisSelecionados] = useState<{
     [produtoId: number]: number;
   }>({});
@@ -138,6 +154,7 @@ export default function NovaSessao({
   const [valor, setValor] = useState('');
   const [foto, setFoto] = useState<string | null>(null);
   const [cameraAtiva, setCameraAtiva] = useState(false);
+  const [salvandoSessao, setSalvandoSessao] = useState(false);
   const [sessaoSalvaComSucesso, setSessaoSalvaComSucesso] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -152,27 +169,28 @@ export default function NovaSessao({
 
   useEffect(() => {
     let ativo = true;
-    supabase
-      .from('kits')
-      .select('*')
-      .order('id', { ascending: true })
-      .then(({ data }) => {
-        if (!ativo || !data) return;
-        setKitsProntos(
-          data.map((k: any) => ({
-            id: k.id,
-            nome: k.nome,
-            descricao: (k.itens || []).map((i: any) => `${i.qtd}x ${i.nome}`).join(' + '),
-            itens: (k.itens || []).map((i: any) => ({ produtoId: i.produtoId, qtd: i.qtd })),
-          }))
-        );
-      });
+    let query = supabase.from('kits').select('*').order('id', { ascending: true });
+    if (perfil.id && perfil.role !== 'admin') {
+      query = query.eq('user_id', perfil.id);
+    }
+
+    query.then(({ data }) => {
+      if (!ativo || !data) return;
+      setKitsProntos(
+        data.map((k: any) => ({
+          id: k.id,
+          nome: k.nome,
+          descricao: (k.itens || []).map((i: any) => `${i.qtd}x ${i.nome}`).join(' + '),
+          itens: (k.itens || []).map((i: any) => ({ produtoId: i.produtoId, qtd: i.qtd })),
+        }))
+      );
+    });
 
     return () => {
       ativo = false;
       pararCamera();
     };
-  }, [pararCamera]);
+  }, [pararCamera, perfil.id, perfil.role]);
 
   useEffect(() => {
     if (cameraAtiva && videoRef.current && streamRef.current) {
@@ -313,7 +331,7 @@ export default function NovaSessao({
   const tirarFoto = () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas) return;
+    if (!video || !canvas || !video.videoWidth) return;
 
     const max = 1080;
     const scale = Math.min(max / video.videoWidth, max / video.videoHeight, 1);
@@ -325,8 +343,8 @@ export default function NovaSessao({
     pararCamera();
   };
 
-  const finalizarSessao = () => {
-    if (!clienteSelecionado || estudioSlot === 0 || !valor || fichaPendente) return;
+  const finalizarSessao = async () => {
+    if (!clienteSelecionado || estudioSlot === 0 || valorBrutoNum <= 0 || exigirFicha) return;
 
     const resumoMateriais =
       estudioSlot === 2
@@ -335,10 +353,9 @@ export default function NovaSessao({
             .map(([idStr, qtd]) => {
               const prod = produtosPorId.get(Number(idStr));
               if (!prod) return '';
-              if (prod.categoria === 'Tintas') {
-                return `${formatarMl(qtd)}mL ${prod.nome} (Lote ${prod.lote})`;
-              }
-              return `${qtd}x ${prod.nome} (Lote ${prod.lote})`;
+              return prod.categoria === 'Tintas'
+                ? `${formatarMl(qtd)}mL ${prod.nome} (Lote ${prod.lote})`
+                : `${qtd}x ${prod.nome} (Lote ${prod.lote})`;
             })
             .filter(Boolean)
             .join(' • ') || 'Sem baixa de material registrada';
@@ -359,12 +376,17 @@ export default function NovaSessao({
       materiais: resumoMateriais,
     };
 
-    onConcluirSessao(
-      clienteSelecionado.id,
-      novaSessao,
-      estudioSlot === 1 ? materiaisSelecionados : {}
-    );
-    setSessaoSalvaComSucesso(true);
+    setSalvandoSessao(true);
+    try {
+      await onConcluirSessao(
+        clienteSelecionado.id,
+        novaSessao,
+        estudioSlot === 1 ? materiaisSelecionados : {}
+      );
+      setSessaoSalvaComSucesso(true);
+    } finally {
+      setSalvandoSessao(false);
+    }
   };
 
   if (sessaoSalvaComSucesso && clienteSelecionado) {
@@ -450,20 +472,30 @@ export default function NovaSessao({
             <div className="space-y-4 animate-in fade-in">
               <div
                 className={`p-4 rounded-xl border-2 shadow-sm transition-all ${
-                  fichaPendente ? 'bg-red-50 border-red-300' : 'bg-white border-green-200'
+                  exigirFicha
+                    ? 'bg-red-50 border-red-300'
+                    : fichaPendente && estudioSlot === 2
+                    ? 'bg-amber-50 border-amber-300'
+                    : 'bg-white border-green-200'
                 }`}
               >
                 <div className="flex justify-between items-start gap-3">
                   <div>
-                    <p className={`font-bold ${fichaPendente ? 'text-red-900' : 'text-gray-800'}`}>
+                    <p className={`font-bold ${exigirFicha ? 'text-red-900' : 'text-gray-800'}`}>
                       {clienteSelecionado.nome}
                     </p>
                     <p
                       className={`text-xs font-medium ${
-                        fichaPendente ? 'text-red-600' : 'text-green-600'
+                        exigirFicha
+                          ? 'text-red-600'
+                          : fichaPendente && estudioSlot === 2
+                          ? 'text-amber-700'
+                          : 'text-green-600'
                       }`}
                     >
-                      Ficha vinculada para esta sessão
+                      {fichaPendente && estudioSlot === 2
+                        ? `Anamnese opcional para ${perfil.estudio2Nome} — sessão liberada`
+                        : 'Ficha vinculada para esta sessão'}
                     </p>
                   </div>
                   <button
@@ -478,14 +510,16 @@ export default function NovaSessao({
                   </button>
                 </div>
 
-                {fichaPendente && (
+                {exigirFicha && (
                   <div className="mt-3 pt-3 border-t border-red-200 space-y-3">
                     <div>
                       <p className="text-sm font-bold text-red-800">
                         Ficha de Anamnese ainda não preenchida!
                       </p>
                       <p className="text-xs text-red-700 mt-0.5">
-                        É obrigatório preencher e assinar a ficha antes de iniciar o procedimento.
+                        Obrigatória para atendimentos em <strong>{perfil.estudio1Nome}</strong> (ou
+                        selecione <strong>{perfil.estudio2Nome}</strong> no Passo 2 se for
+                        atendimento parceiro).
                       </p>
                     </div>
 
@@ -525,69 +559,27 @@ export default function NovaSessao({
                       const novoStatus = clienteSelecionado.status.includes('Sinal')
                         ? clienteSelecionado.status
                         : 'Ficha Preenchida';
+                      const payload = montarColunasFicha(dadosFicha, novoStatus, clienteSelecionado);
 
-                      const { error } = await supabase
+                      const { data, error } = await supabase
                         .from('clientes')
-                        .update({
-                          nome: dadosFicha.nome || clienteSelecionado.nome,
-                          cpf: dadosFicha.cpf,
-                          rg: dadosFicha.rg,
-                          nascimento: dadosFicha.nascimento,
-                          sexo: dadosFicha.sexo,
-                          tipo_sanguineo: dadosFicha.tipoSanguineo,
-                          como_conheceu: dadosFicha.comoConheceu,
-                          instagram: dadosFicha.instagram || clienteSelecionado.instagram,
-                          telefone: dadosFicha.telefone || clienteSelecionado.telefone,
-                          email: dadosFicha.email,
-                          cep: dadosFicha.cep,
-                          endereco: dadosFicha.endereco,
-                          bairro: dadosFicha.bairro,
-                          cidade: dadosFicha.cidade || clienteSelecionado.cidade,
-                          servico: dadosFicha.servico,
-                          regiao_corpo: dadosFicha.regiaoCorpo || clienteSelecionado.regiaoCorpo,
-                          descricao_procedimento:
-                            dadosFicha.descricaoProcedimento ||
-                            clienteSelecionado.descricaoProcedimento,
-                          status: novoStatus,
-                          alertas_saude: dadosFicha.alertasSaude || [],
-                          respostas_resumo: dadosFicha.respostasResumo || [],
-                          assinatura_tipo: dadosFicha.assinaturaTipo,
-                          assinatura_img: dadosFicha.assinaturaImg || null,
-                        })
-                        .eq('id', clienteSelecionado.id);
+                        .update(payload)
+                        .eq('id', clienteSelecionado.id)
+                        .select()
+                        .single();
 
                       if (error) {
                         aviso(`Erro ao atualizar ficha: ${error.message}`, 'erro');
                         return;
                       }
 
-                      const atualizado: ClientePerfil = {
-                        ...clienteSelecionado,
-                        nome: dadosFicha.nome || clienteSelecionado.nome,
-                        cpf: dadosFicha.cpf,
-                        rg: dadosFicha.rg,
-                        nascimento: dadosFicha.nascimento,
-                        sexo: dadosFicha.sexo,
-                        tipoSanguineo: dadosFicha.tipoSanguineo,
-                        comoConheceu: dadosFicha.comoConheceu,
-                        instagram: dadosFicha.instagram || clienteSelecionado.instagram,
-                        telefone: dadosFicha.telefone || clienteSelecionado.telefone,
-                        email: dadosFicha.email,
-                        cep: dadosFicha.cep,
-                        endereco: dadosFicha.endereco,
-                        bairro: dadosFicha.bairro,
-                        cidade: dadosFicha.cidade || clienteSelecionado.cidade,
-                        servico: dadosFicha.servico,
-                        regiaoCorpo: dadosFicha.regiaoCorpo || clienteSelecionado.regiaoCorpo,
-                        descricaoProcedimento:
-                          dadosFicha.descricaoProcedimento ||
-                          clienteSelecionado.descricaoProcedimento,
-                        status: novoStatus,
-                        alertasSaude: dadosFicha.alertasSaude || [],
-                        respostasResumo: dadosFicha.respostasResumo || [],
-                        assinaturaTipo: dadosFicha.assinaturaTipo,
-                        assinaturaImg: dadosFicha.assinaturaImg,
-                      };
+                      const atualizado: ClientePerfil = data
+                        ? { ...mapClienteRow(data), sessoes: clienteSelecionado.sessoes }
+                        : {
+                            ...clienteSelecionado,
+                            ...mapClienteRow({ id: clienteSelecionado.id, ...payload }),
+                            sessoes: clienteSelecionado.sessoes,
+                          };
 
                       setClientes((prev) =>
                         prev.map((c) => (c.id === atualizado.id ? atualizado : c))
@@ -658,7 +650,7 @@ export default function NovaSessao({
                     type="button"
                     onClick={() =>
                       aviso(
-                        'Como o cliente já está no estúdio, use "Preencher Aqui" para assinar na tela. O envio de link remoto fica disponível pela aba Clientes após publicar o app!',
+                        'Como o cliente já está no estúdio, use "Preencher Aqui" para assinar na tela. O envio de link remoto fica disponível pela aba Clientes!',
                         'info'
                       )
                     }
@@ -685,34 +677,15 @@ export default function NovaSessao({
                     nomeInicial={busca}
                     onCancelar={() => setModoCadastro('opcoes')}
                     onSalvarConcluir={async (dadosCliente) => {
+                      const payload = {
+                        ...(perfil.id ? { user_id: perfil.id } : {}),
+                        ...montarColunasFicha(dadosCliente, 'Ficha Preenchida'),
+                        tipo: 'novo',
+                      };
+
                       const { data, error } = await supabase
                         .from('clientes')
-                        .insert({
-                          ...(perfil.id ? { user_id: perfil.id } : {}),
-                          nome: dadosCliente.nome,
-                          cpf: dadosCliente.cpf,
-                          rg: dadosCliente.rg,
-                          nascimento: dadosCliente.nascimento,
-                          sexo: dadosCliente.sexo,
-                          tipo_sanguineo: dadosCliente.tipoSanguineo,
-                          como_conheceu: dadosCliente.comoConheceu,
-                          instagram: dadosCliente.instagram,
-                          telefone: dadosCliente.telefone,
-                          email: dadosCliente.email,
-                          cep: dadosCliente.cep,
-                          endereco: dadosCliente.endereco,
-                          bairro: dadosCliente.bairro,
-                          cidade: dadosCliente.cidade,
-                          servico: dadosCliente.servico,
-                          regiao_corpo: dadosCliente.regiaoCorpo,
-                          descricao_procedimento: dadosCliente.descricaoProcedimento,
-                          status: 'Ficha Preenchida',
-                          tipo: 'novo',
-                          alertas_saude: dadosCliente.alertasSaude || [],
-                          respostas_resumo: dadosCliente.respostasResumo || [],
-                          assinatura_tipo: dadosCliente.assinaturaTipo,
-                          assinatura_img: dadosCliente.assinaturaImg || null,
-                        })
+                        .insert(payload)
                         .select()
                         .single();
 
@@ -724,33 +697,7 @@ export default function NovaSessao({
                         return;
                       }
 
-                      const novoClientePerfil: ClientePerfil = {
-                        id: data.id,
-                        nome: dadosCliente.nome,
-                        cpf: dadosCliente.cpf,
-                        rg: dadosCliente.rg,
-                        nascimento: dadosCliente.nascimento,
-                        sexo: dadosCliente.sexo,
-                        tipoSanguineo: dadosCliente.tipoSanguineo,
-                        comoConheceu: dadosCliente.comoConheceu,
-                        instagram: dadosCliente.instagram,
-                        telefone: dadosCliente.telefone,
-                        email: dadosCliente.email,
-                        cep: dadosCliente.cep,
-                        endereco: dadosCliente.endereco,
-                        bairro: dadosCliente.bairro,
-                        cidade: dadosCliente.cidade,
-                        servico: dadosCliente.servico,
-                        regiaoCorpo: dadosCliente.regiaoCorpo,
-                        descricaoProcedimento: dadosCliente.descricaoProcedimento,
-                        status: 'Ficha Preenchida',
-                        tipo: 'novo',
-                        alertasSaude: dadosCliente.alertasSaude || [],
-                        respostasResumo: dadosCliente.respostasResumo || [],
-                        assinaturaTipo: dadosCliente.assinaturaTipo,
-                        assinaturaImg: dadosCliente.assinaturaImg,
-                        sessoes: [],
-                      };
+                      const novoClientePerfil = mapClienteRow({ ...data, sessoes: [] });
 
                       setClientes((prev) => [novoClientePerfil, ...prev]);
                       setClienteSelecionado(novoClientePerfil);
@@ -772,12 +719,10 @@ export default function NovaSessao({
           )}
         </div>
 
-        {/* PASSO 2: BANCADA */}
+        {/* PASSO 2: BANCADA (liberado para escolher o Estúdio sempre que houver cliente) */}
         <div
           className={`space-y-4 transition-all duration-300 ${
-            clienteSelecionado && !fichaPendente
-              ? 'opacity-100'
-              : 'opacity-40 pointer-events-none'
+            clienteSelecionado ? 'opacity-100' : 'opacity-40 pointer-events-none'
           }`}
         >
           <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wider flex items-center gap-2">
@@ -815,23 +760,6 @@ export default function NovaSessao({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              value={descricaoTattoo}
-              onChange={(e) => setDescricaoTattoo(e.target.value)}
-              placeholder="O que foi tatuado? (Ex: Floral Fineline)"
-              className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="text"
-              value={regiaoTattoo}
-              onChange={(e) => setRegiaoTattoo(e.target.value)}
-              placeholder="Região do corpo (Ex: Antebraço)"
-              className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
           <div className="flex gap-4">
             <button
               type="button"
@@ -861,154 +789,178 @@ export default function NovaSessao({
             </button>
           </div>
 
-          {estudioSlot === 1 && (
-            <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl shadow-sm space-y-4 animate-in slide-in-from-top-2">
-              <div className="flex justify-between items-center flex-wrap gap-2">
-                <h4 className="font-bold text-blue-900">Baixa de Materiais da Bancada</h4>
-                {totalMateriaisSelecionados > 0 && (
-                  <span className="bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
-                    {totalMateriaisSelecionados} material(is) • Custo: R$ {custoMateriais.toFixed(2)}
-                  </span>
-                )}
-              </div>
-
-              {kitsAtivos && kitsProntos.length > 0 && (
-                <div>
-                  <p className="text-xs font-bold text-purple-800 uppercase tracking-wider mb-2">
-                    Kits Prontos (Adicionar com 1 clique)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {kitsProntos.map((kit) => (
-                      <button
-                        key={kit.id}
-                        type="button"
-                        onClick={() => aplicarKitPronto(kit)}
-                        className="text-left p-3 bg-white border-2 border-purple-200 rounded-xl hover:border-purple-500 hover:bg-purple-50/60 transition-all shadow-xs group"
-                      >
-                        <div className="flex justify-between items-center">
-                          <span className="font-bold text-sm text-purple-900">{kit.nome}</span>
-                          <span className="text-xs bg-purple-100 text-purple-700 font-bold px-2 py-0.5 rounded group-hover:bg-purple-600 group-hover:text-white transition-colors">
-                            + Usar
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-gray-500 mt-1">{kit.descricao}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {totalMateriaisSelecionados > 0 && (
-                <div className="bg-white border border-blue-200 rounded-xl p-3 space-y-2.5">
-                  <div className="flex justify-between items-center border-b border-gray-100 pb-1.5">
-                    <span className="text-xs font-bold text-gray-700">
-                      Itens selecionados nesta sessão:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMateriaisSelecionados({})}
-                      className="text-[11px] text-red-500 font-semibold hover:underline"
-                    >
-                      Limpar tudo
-                    </button>
-                  </div>
-                  {Object.entries(materiaisSelecionados).map(([idStr, qtd]) => {
-                    const prod = produtosPorId.get(Number(idStr));
-                    if (!prod) return null;
-                    const ehTinta = prod.categoria === 'Tintas';
-                    const custoLinha = calcularCustoMaterial(prod, qtd);
-
-                    return (
-                      <div
-                        key={prod.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm py-1.5 border-b last:border-0 border-gray-50"
-                      >
-                        <div className="pr-2">
-                          <p className="font-semibold text-gray-800 leading-tight">{prod.nome}</p>
-                          <p className="text-[11px] text-gray-400">
-                            {prod.marca} •{' '}
-                            {ehTinta ? (
-                              <strong className="text-indigo-700">{formatarMl(qtd)} mL</strong>
-                            ) : (
-                              `${qtd}x`
-                            )}{' '}
-                            • R$ {custoLinha.toFixed(2)}
-                          </p>
-                        </div>
-
-                        {ehTinta ? (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {OPCOES_BATOQUE.map((b) => (
-                              <button
-                                key={b.sigla}
-                                type="button"
-                                onClick={() => adicionarBatoqueTinta(prod.id, b.ml)}
-                                title={`Adicionar batoque ${b.sigla} (${b.label})`}
-                                className="px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold hover:bg-indigo-600 hover:text-white transition-colors"
-                              >
-                                +{b.sigla}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() => alterarQtdMaterial(prod.id, qtd - 0.5)}
-                              title="Reduzir 0,5 mL"
-                              className="px-2 py-1 rounded bg-gray-100 text-gray-700 text-[11px] font-bold hover:bg-gray-200"
-                            >
-                              -0,5
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => alterarQtdMaterial(prod.id, 0)}
-                              title="Remover tinta"
-                              className="px-2 py-1 rounded text-red-500 text-xs font-bold hover:bg-red-50"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => alterarQtdMaterial(prod.id, qtd - 1)}
-                              className="w-7 h-7 rounded bg-gray-100 font-bold text-gray-700 hover:bg-gray-200"
-                            >
-                              -
-                            </button>
-                            <span className="w-6 text-center font-bold text-blue-700">{qtd}</span>
-                            <button
-                              type="button"
-                              onClick={() => alterarQtdMaterial(prod.id, qtd + 1)}
-                              className="w-7 h-7 rounded bg-blue-100 font-bold text-blue-700 hover:bg-blue-200"
-                            >
-                              +
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setBuscaEstoque('');
-                  setModalEstoqueAberto(true);
-                }}
-                className="w-full bg-white border-2 border-blue-300 text-blue-700 font-bold py-3.5 rounded-xl hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-colors text-sm shadow-xs"
-              >
-                + Abrir Lista do Estoque (Selecionar Itens)
-              </button>
+          <div
+            className={`space-y-4 transition-opacity ${
+              exigirFicha ? 'opacity-40 pointer-events-none' : 'opacity-100'
+            }`}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={descricaoTattoo}
+                onChange={(e) => setDescricaoTattoo(e.target.value)}
+                placeholder="O que foi tatuado? (Ex: Floral Fineline)"
+                className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <input
+                type="text"
+                value={regiaoTattoo}
+                onChange={(e) => setRegiaoTattoo(e.target.value)}
+                placeholder="Região do corpo (Ex: Antebraço)"
+                className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
-          )}
+
+            {estudioSlot === 1 && (
+              <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl shadow-sm space-y-4 animate-in slide-in-from-top-2">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <h4 className="font-bold text-blue-900">Baixa de Materiais da Bancada</h4>
+                  {totalMateriaisSelecionados > 0 && (
+                    <span className="bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+                      {totalMateriaisSelecionados} material(is) • Custo: R${' '}
+                      {custoMateriais.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+
+                {kitsAtivos && kitsProntos.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold text-purple-800 uppercase tracking-wider mb-2">
+                      Kits Prontos (Adicionar com 1 clique)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {kitsProntos.map((kit) => (
+                        <button
+                          key={kit.id}
+                          type="button"
+                          onClick={() => aplicarKitPronto(kit)}
+                          className="text-left p-3 bg-white border-2 border-purple-200 rounded-xl hover:border-purple-500 hover:bg-purple-50/60 transition-all shadow-xs group"
+                        >
+                          <div className="flex justify-between items-center">
+                            <span className="font-bold text-sm text-purple-900">{kit.nome}</span>
+                            <span className="text-xs bg-purple-100 text-purple-700 font-bold px-2 py-0.5 rounded group-hover:bg-purple-600 group-hover:text-white transition-colors">
+                              + Usar
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-gray-500 mt-1">{kit.descricao}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {totalMateriaisSelecionados > 0 && (
+                  <div className="bg-white border border-blue-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex justify-between items-center border-b border-gray-100 pb-1.5">
+                      <span className="text-xs font-bold text-gray-700">
+                        Itens selecionados nesta sessão:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMateriaisSelecionados({})}
+                        className="text-[11px] text-red-500 font-semibold hover:underline"
+                      >
+                        Limpar tudo
+                      </button>
+                    </div>
+                    {Object.entries(materiaisSelecionados).map(([idStr, qtd]) => {
+                      const prod = produtosPorId.get(Number(idStr));
+                      if (!prod) return null;
+                      const ehTinta = prod.categoria === 'Tintas';
+                      const custoLinha = calcularCustoMaterial(prod, qtd);
+
+                      return (
+                        <div
+                          key={prod.id}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm py-1.5 border-b last:border-0 border-gray-50"
+                        >
+                          <div className="pr-2">
+                            <p className="font-semibold text-gray-800 leading-tight">{prod.nome}</p>
+                            <p className="text-[11px] text-gray-400">
+                              {prod.marca} •{' '}
+                              {ehTinta ? (
+                                <strong className="text-indigo-700">{formatarMl(qtd)} mL</strong>
+                              ) : (
+                                `${qtd}x`
+                              )}{' '}
+                              • R$ {custoLinha.toFixed(2)}
+                            </p>
+                          </div>
+
+                          {ehTinta ? (
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {OPCOES_BATOQUE.map((b) => (
+                                <button
+                                  key={b.sigla}
+                                  type="button"
+                                  onClick={() => adicionarBatoqueTinta(prod.id, b.ml)}
+                                  title={`Adicionar batoque ${b.sigla} (${b.label})`}
+                                  className="px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold hover:bg-indigo-600 hover:text-white transition-colors"
+                                >
+                                  +{b.sigla}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => alterarQtdMaterial(prod.id, qtd - 0.5)}
+                                title="Reduzir 0,5 mL"
+                                className="px-2 py-1 rounded bg-gray-100 text-gray-700 text-[11px] font-bold hover:bg-gray-200"
+                              >
+                                -0,5
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => alterarQtdMaterial(prod.id, 0)}
+                                title="Remover tinta"
+                                className="px-2 py-1 rounded text-red-500 text-xs font-bold hover:bg-red-50"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => alterarQtdMaterial(prod.id, qtd - 1)}
+                                className="w-7 h-7 rounded bg-gray-100 font-bold text-gray-700 hover:bg-gray-200"
+                              >
+                                -
+                              </button>
+                              <span className="w-6 text-center font-bold text-blue-700">{qtd}</span>
+                              <button
+                                type="button"
+                                onClick={() => alterarQtdMaterial(prod.id, qtd + 1)}
+                                className="w-7 h-7 rounded bg-blue-100 font-bold text-blue-700 hover:bg-blue-200"
+                              >
+                                +
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuscaEstoque('');
+                    setModalEstoqueAberto(true);
+                  }}
+                  className="w-full bg-white border-2 border-blue-300 text-blue-700 font-bold py-3.5 rounded-xl hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-colors text-sm shadow-xs"
+                >
+                  + Abrir Lista do Estoque (Selecionar Itens)
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* PASSO 3: FINALIZAÇÃO */}
         <div
           className={`space-y-6 pt-4 border-t border-gray-100 transition-all duration-300 ${
-            clienteSelecionado && !fichaPendente && estudioSlot !== 0
+            clienteSelecionado && !exigirFicha && estudioSlot !== 0
               ? 'opacity-100'
               : 'opacity-40 pointer-events-none'
           }`}
@@ -1140,6 +1092,8 @@ export default function NovaSessao({
                     </label>
                     <input
                       type="number"
+                      min="0"
+                      step="0.01"
                       value={valorSinalManual}
                       onChange={(e) => setValorSinalManual(e.target.value)}
                       placeholder="Ex: 100.00"
@@ -1157,13 +1111,15 @@ export default function NovaSessao({
             </label>
             <input
               type="number"
+              min="0.01"
+              step="0.01"
               value={valor}
               onChange={(e) => setValor(e.target.value)}
               className="w-full p-4 text-xl font-bold border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
               placeholder="Ex: 450.00"
             />
 
-            {valor && (
+            {valorBrutoNum > 0 && (
               <div className="mt-3 bg-white p-3.5 rounded-lg border border-green-100 shadow-sm space-y-2">
                 {temSinal && (
                   <>
@@ -1253,20 +1209,29 @@ export default function NovaSessao({
 
           <button
             type="button"
-            disabled={estudioSlot === 0 || !valor || !clienteSelecionado || fichaPendente}
+            disabled={
+              salvandoSessao ||
+              estudioSlot === 0 ||
+              valorBrutoNum <= 0 ||
+              !clienteSelecionado ||
+              exigirFicha
+            }
             onClick={finalizarSessao}
             className={`w-full text-white text-lg font-bold py-4 rounded-xl shadow-md transition-all ${
-              estudioSlot === 0 || !valor || !clienteSelecionado || fichaPendente
+              salvandoSessao ||
+              estudioSlot === 0 ||
+              valorBrutoNum <= 0 ||
+              !clienteSelecionado ||
+              exigirFicha
                 ? 'bg-gray-300 cursor-not-allowed'
                 : 'bg-green-600 hover:bg-green-700 hover:shadow-lg'
             }`}
           >
-            Concluir Sessão
+            {salvandoSessao ? 'Salvando sessão na nuvem...' : 'Concluir Sessão'}
           </button>
         </div>
       </div>
 
-      {/* MODAL PARA AMPLIAR FOTO DE REFERÊNCIA */}
       {fotoRefAmpliada && (
         <div
           onClick={() => setFotoRefAmpliada(null)}
@@ -1297,7 +1262,6 @@ export default function NovaSessao({
         </div>
       )}
 
-      {/* MODAL SELEÇÃO DE MATERIAIS (COM BATOQUES P/M/G/GG PARA TINTAS) */}
       {modalEstoqueAberto && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh] animate-in zoom-in-95">

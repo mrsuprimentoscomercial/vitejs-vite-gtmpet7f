@@ -30,6 +30,19 @@ const gerarSiglaPreview = (nome: string, siglaDigitada: string) => {
   return 'BA';
 };
 
+const mapSolicitacao = (s: any): SolicitacaoUsuario => ({
+  id: s.id,
+  userId: s.user_id,
+  usuarioNome: s.usuario_nome || 'Usuário',
+  usuarioEmail: s.usuario_email || '',
+  categoria: s.categoria || 'Melhoria',
+  titulo: s.titulo,
+  descricao: s.descricao,
+  status: s.status || 'Pendente',
+  respostaAdmin: s.resposta_admin || '',
+  createdAt: s.created_at,
+});
+
 export default function ModalConfiguracoes({
   aberto,
   abaInicial,
@@ -44,7 +57,6 @@ export default function ModalConfiguracoes({
   const [aba, setAba] = useState<AbaModalConfig>(abaInicial);
   const [salvando, setSalvando] = useState(false);
 
-  // Campos do Perfil e Estúdios
   const [nomeExibicao, setNomeExibicao] = useState(perfil.nomeExibicao);
   const [sigla, setSigla] = useState(perfil.sigla);
   const [estudio1Nome, setEstudio1Nome] = useState(perfil.estudio1Nome);
@@ -59,17 +71,14 @@ export default function ModalConfiguracoes({
     String(perfil.sinalPorcentagem)
   );
 
-  // Campos de Senha
   const [novaSenha, setNovaSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
 
-  // Campos de Sugestão / Solicitação
   const [categoriaSugestao, setCategoriaSugestao] = useState('Melhoria');
   const [tituloSugestao, setTituloSugestao] = useState('');
   const [descricaoSugestao, setDescricaoSugestao] = useState('');
   const [minhasSolicitacoes, setMinhasSolicitacoes] = useState<SolicitacaoUsuario[]>([]);
 
-  // Dados exclusivos do Painel Admin
   const [todosPerfis, setTodosPerfis] = useState<PerfilUsuario[]>([]);
   const [todasSolicitacoes, setTodasSolicitacoes] = useState<SolicitacaoUsuario[]>([]);
   const [carregandoAdmin, setCarregandoAdmin] = useState(false);
@@ -91,22 +100,9 @@ export default function ModalConfiguracoes({
     setConfirmarSenha('');
   }, [aberto, abaInicial, modoOnboarding, perfil]);
 
-  // Carrega solicitações próprias ou painel Admin quando a respectiva aba abre
   useEffect(() => {
     if (!aberto) return;
-
-    const mapSolicitacao = (s: any): SolicitacaoUsuario => ({
-      id: s.id,
-      userId: s.user_id,
-      usuarioNome: s.usuario_nome || 'Usuário',
-      usuarioEmail: s.usuario_email || '',
-      categoria: s.categoria || 'Melhoria',
-      titulo: s.titulo,
-      descricao: s.descricao,
-      status: s.status || 'Pendente',
-      respostaAdmin: s.resposta_admin || '',
-      createdAt: s.created_at,
-    });
+    let ativo = true;
 
     if (aba === 'sugestao') {
       supabase
@@ -115,7 +111,7 @@ export default function ModalConfiguracoes({
         .eq('user_id', perfil.id)
         .order('id', { ascending: false })
         .then(({ data }) => {
-          if (data) setMinhasSolicitacoes(data.map(mapSolicitacao));
+          if (ativo && data) setMinhasSolicitacoes(data.map(mapSolicitacao));
         });
     }
 
@@ -126,9 +122,8 @@ export default function ModalConfiguracoes({
         supabase.from('solicitacoes_usuarios').select('*').order('id', { ascending: false }),
       ])
         .then(([perfisRes, solRes]) => {
-          if (perfisRes.data) {
-            setTodosPerfis(perfisRes.data.map((r) => mapPerfilUsuario(r)));
-          }
+          if (!ativo) return;
+          if (perfisRes.data) setTodosPerfis(perfisRes.data.map((r) => mapPerfilUsuario(r)));
           if (solRes.data) {
             const lista = solRes.data.map(mapSolicitacao);
             setTodasSolicitacoes(lista);
@@ -139,8 +134,14 @@ export default function ModalConfiguracoes({
             setRespostasAdmin(mapaResp);
           }
         })
-        .finally(() => setCarregandoAdmin(false));
+        .finally(() => {
+          if (ativo) setCarregandoAdmin(false);
+        });
     }
+
+    return () => {
+      ativo = false;
+    };
   }, [aberto, aba, isAdmin, perfil.id]);
 
   if (!aberto) return null;
@@ -164,11 +165,10 @@ export default function ModalConfiguracoes({
     const pctSinal = Math.min(100, Math.max(0, Number(sinalPorcentagem) || 0));
     const siglaFinal = gerarSiglaPreview(nomeLimpo, sigla);
 
-    setSalvando(true);
-
     const payload = {
       id: perfil.id,
       email: perfil.email,
+      role: perfil.role,
       nome_exibicao: nomeLimpo,
       sigla: siglaFinal,
       perfil_configurado: true,
@@ -182,32 +182,35 @@ export default function ModalConfiguracoes({
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase
-      .from('perfis')
-      .upsert(payload)
-      .select()
-      .single();
+    setSalvando(true);
+    try {
+      const { data, error } = await supabase
+        .from('perfis')
+        .upsert(payload)
+        .select()
+        .single();
 
-    if (error) {
+      if (error) {
+        aviso(`Erro ao salvar configurações: ${error.message}`, 'erro');
+        return;
+      }
+
+      await supabase.auth.updateUser({
+        data: { nome: nomeLimpo, sigla: siglaFinal },
+      });
+
+      const atualizado = mapPerfilUsuario(data || payload, perfil.email);
+      onAtualizarPerfil(atualizado);
+      aviso(
+        modoOnboarding
+          ? 'Perfil configurado! Bem-vindo ao sistema.'
+          : 'Configurações do perfil atualizadas!',
+        'sucesso'
+      );
+      onFechar();
+    } finally {
       setSalvando(false);
-      aviso(`Erro ao salvar configurações: ${error.message}`, 'erro');
-      return;
     }
-
-    await supabase.auth.updateUser({
-      data: { nome: nomeLimpo, sigla: siglaFinal },
-    });
-
-    setSalvando(false);
-    const atualizado = mapPerfilUsuario(data || payload, perfil.email);
-    onAtualizarPerfil(atualizado);
-    aviso(
-      modoOnboarding
-        ? 'Perfil configurado! Bem-vindo ao sistema.'
-        : 'Configurações do perfil atualizadas!',
-      'sucesso'
-    );
-    onFechar();
   };
 
   const salvarNovaSenha = async (e: React.FormEvent) => {
@@ -222,17 +225,18 @@ export default function ModalConfiguracoes({
     }
 
     setSalvando(true);
-    const { error } = await supabase.auth.updateUser({ password: novaSenha });
-    setSalvando(false);
-
-    if (error) {
-      aviso(`Erro ao alterar senha: ${error.message}`, 'erro');
-      return;
+    try {
+      const { error } = await supabase.auth.updateUser({ password: novaSenha });
+      if (error) {
+        aviso(`Erro ao alterar senha: ${error.message}`, 'erro');
+        return;
+      }
+      setNovaSenha('');
+      setConfirmarSenha('');
+      aviso('Senha atualizada com sucesso!', 'sucesso');
+    } finally {
+      setSalvando(false);
     }
-
-    setNovaSenha('');
-    setConfirmarSenha('');
-    aviso('Senha atualizada com sucesso!', 'sucesso');
   };
 
   const enviarSolicitacao = async (e: React.FormEvent) => {
@@ -243,48 +247,33 @@ export default function ModalConfiguracoes({
     }
 
     setSalvando(true);
-    const { data, error } = await supabase
-      .from('solicitacoes_usuarios')
-      .insert({
-        user_id: perfil.id,
-        usuario_nome: perfil.nomeExibicao || perfil.email,
-        usuario_email: perfil.email,
-        categoria: categoriaSugestao,
-        titulo: tituloSugestao.trim(),
-        descricao: descricaoSugestao.trim(),
-        status: 'Pendente',
-      })
-      .select()
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from('solicitacoes_usuarios')
+        .insert({
+          user_id: perfil.id,
+          usuario_nome: perfil.nomeExibicao || perfil.email,
+          usuario_email: perfil.email,
+          categoria: categoriaSugestao,
+          titulo: tituloSugestao.trim(),
+          descricao: descricaoSugestao.trim(),
+          status: 'Pendente',
+        })
+        .select()
+        .single();
 
-    setSalvando(false);
+      if (error) {
+        aviso(`Erro ao enviar solicitação: ${error.message}`, 'erro');
+        return;
+      }
 
-    if (error) {
-      aviso(`Erro ao enviar solicitação: ${error.message}`, 'erro');
-      return;
+      if (data) setMinhasSolicitacoes((prev) => [mapSolicitacao(data), ...prev]);
+      setTituloSugestao('');
+      setDescricaoSugestao('');
+      aviso('Solicitação enviada ao administrador!', 'sucesso');
+    } finally {
+      setSalvando(false);
     }
-
-    if (data) {
-      setMinhasSolicitacoes((prev) => [
-        {
-          id: data.id,
-          userId: data.user_id,
-          usuarioNome: data.usuario_nome,
-          usuarioEmail: data.usuario_email,
-          categoria: data.categoria,
-          titulo: data.titulo,
-          descricao: data.descricao,
-          status: data.status,
-          respostaAdmin: data.resposta_admin || '',
-          createdAt: data.created_at,
-        },
-        ...prev,
-      ]);
-    }
-
-    setTituloSugestao('');
-    setDescricaoSugestao('');
-    aviso('Solicitação enviada ao administrador!', 'sucesso');
   };
 
   const atualizarSolicitacaoAdmin = async (
@@ -338,8 +327,8 @@ export default function ModalConfiguracoes({
   const temaEst1Preview = obterTemaCor(estudio1Cor);
   const temaEst2Preview = obterTemaCor(estudio2Cor);
   const siglaAvatarPreview = gerarSiglaPreview(nomeExibicao, sigla);
-
   const listaCores = Object.values(PALETA_CORES_ESTUDIO);
+
   return (
     <div
       onClick={modoOnboarding ? undefined : onFechar}
@@ -349,7 +338,6 @@ export default function ModalConfiguracoes({
         onClick={(e) => e.stopPropagation()}
         className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95"
       >
-        {/* CABEÇALHO */}
         <div className="px-5 py-4 border-b border-gray-200 bg-white flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2 className="font-bold text-gray-900 text-base sm:text-lg">
@@ -376,44 +364,28 @@ export default function ModalConfiguracoes({
           )}
         </div>
 
-        {/* ABAS DE NAVEGAÇÃO (OCULTAS NO PRIMEIRO ACESSO) */}
         {!modoOnboarding && (
           <div className="px-5 pt-2.5 border-b border-gray-200 bg-gray-50/70 flex gap-1.5 overflow-x-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => setAba('perfil')}
-              className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-                aba === 'perfil'
-                  ? 'border-blue-600 text-blue-700 bg-white'
-                  : 'border-transparent text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              Meu Perfil & Estúdios
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAba('senha')}
-              className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-                aba === 'senha'
-                  ? 'border-blue-600 text-blue-700 bg-white'
-                  : 'border-transparent text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              Segurança & Senha
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAba('sugestao')}
-              className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-                aba === 'sugestao'
-                  ? 'border-blue-600 text-blue-700 bg-white'
-                  : 'border-transparent text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              Sugerir Melhoria
-            </button>
+            {(
+              [
+                ['perfil', 'Meu Perfil & Estúdios'],
+                ['senha', 'Segurança & Senha'],
+                ['sugestao', 'Sugerir Melhoria'],
+              ] as const
+            ).map(([idAba, rotulo]) => (
+              <button
+                key={idAba}
+                type="button"
+                onClick={() => setAba(idAba)}
+                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  aba === idAba
+                    ? 'border-blue-600 text-blue-700 bg-white'
+                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                {rotulo}
+              </button>
+            ))}
 
             {isAdmin && (
               <button
@@ -434,12 +406,9 @@ export default function ModalConfiguracoes({
           </div>
         )}
 
-        {/* CONTEÚDO ROLÁVEL */}
         <div className="flex-1 overflow-y-auto p-5">
-          {/* ABA 1: PERFIL E ESTÚDIOS */}
           {aba === 'perfil' && (
             <form id="form-perfil-config" onSubmit={salvarPerfilConfig} className="space-y-5">
-              {/* PRÉ-VISUALIZAÇÃO AO VIVO */}
               <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200/90 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
@@ -473,7 +442,6 @@ export default function ModalConfiguracoes({
                 </div>
               </div>
 
-              {/* IDENTIDADE DO USUÁRIO */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -504,105 +472,77 @@ export default function ModalConfiguracoes({
                 </div>
               </div>
 
-              {/* ESTÚDIO 1 (PRINCIPAL) */}
-              <div className="p-4 rounded-2xl border border-gray-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                    1. Estúdio Principal (100% seu)
-                  </span>
-                  <span className={`text-xs font-bold ${temaEst1Preview.textoForte}`}>
-                    Cor: {temaEst1Preview.nome}
-                  </span>
-                </div>
+              {(
+                [
+                  [
+                    '1. Estúdio Principal (100% seu)',
+                    estudio1Nome,
+                    setEstudio1Nome,
+                    estudio1Cor,
+                    setEstudio1Cor,
+                    temaEst1Preview,
+                    'Nome do Estúdio Principal',
+                  ],
+                  [
+                    '2. Estúdio Secundário / Parceiro',
+                    estudio2Nome,
+                    setEstudio2Nome,
+                    estudio2Cor,
+                    setEstudio2Cor,
+                    temaEst2Preview,
+                    'Nome do Estúdio Secundário',
+                  ],
+                ] as const
+              ).map(([titulo, nomeVal, setNomeVal, corVal, setCorVal, temaPrev, placeholder]) => (
+                <div key={titulo} className="p-4 rounded-2xl border border-gray-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      {titulo}
+                    </span>
+                    <span className={`text-xs font-bold ${temaPrev.textoForte}`}>
+                      Cor: {temaPrev.nome}
+                    </span>
+                  </div>
 
-                <input
-                  type="text"
-                  required
-                  value={estudio1Nome}
-                  onChange={(e) => setEstudio1Nome(e.target.value)}
-                  placeholder="Nome do Estúdio Principal"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
-                />
+                  <input
+                    type="text"
+                    required
+                    value={nomeVal}
+                    onChange={(e) => setNomeVal(e.target.value)}
+                    placeholder={placeholder}
+                    className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                  />
 
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-500 mb-2">
-                    Cor de identificação na agenda e telas:
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {listaCores.map((cor) => {
-                      const selecionada = estudio1Cor === cor.id;
-                      return (
-                        <button
-                          key={cor.id}
-                          type="button"
-                          onClick={() => setEstudio1Cor(cor.id)}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
-                            selecionada
-                              ? 'border-gray-900 bg-gray-900 text-white shadow-xs scale-105'
-                              : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
-                          }`}
-                        >
-                          <span
-                            className={`w-3 h-3 rounded-full border border-white/60 ${cor.bolinha}`}
-                          />
-                          <span>{cor.nome}</span>
-                        </button>
-                      );
-                    })}
+                  <div>
+                    <p className="text-[11px] font-semibold text-gray-500 mb-2">
+                      Cor de identificação na agenda e telas:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {listaCores.map((cor) => {
+                        const selecionada = corVal === cor.id;
+                        return (
+                          <button
+                            key={cor.id}
+                            type="button"
+                            onClick={() => setCorVal(cor.id)}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                              selecionada
+                                ? 'border-gray-900 bg-gray-900 text-white shadow-xs scale-105'
+                                : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                            }`}
+                          >
+                            <span
+                              className={`w-3 h-3 rounded-full border border-white/60 ${cor.bolinha}`}
+                            />
+                            <span>{cor.nome}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
+              ))}
 
-              {/* ESTÚDIO 2 (SECUNDÁRIO / CONVIDADO) */}
-              <div className="p-4 rounded-2xl border border-gray-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                    2. Estúdio Secundário / Parceiro
-                  </span>
-                  <span className={`text-xs font-bold ${temaEst2Preview.textoForte}`}>
-                    Cor: {temaEst2Preview.nome}
-                  </span>
-                </div>
-
-                <input
-                  type="text"
-                  required
-                  value={estudio2Nome}
-                  onChange={(e) => setEstudio2Nome(e.target.value)}
-                  placeholder="Nome do Estúdio Secundário"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
-                />
-
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-500 mb-2">
-                    Cor de identificação na agenda e telas:
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {listaCores.map((cor) => {
-                      const selecionada = estudio2Cor === cor.id;
-                      return (
-                        <button
-                          key={cor.id}
-                          type="button"
-                          onClick={() => setEstudio2Cor(cor.id)}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
-                            selecionada
-                              ? 'border-gray-900 bg-gray-900 text-white shadow-xs scale-105'
-                              : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
-                          }`}
-                        >
-                          <span
-                            className={`w-3 h-3 rounded-full border border-white/60 ${cor.bolinha}`}
-                          />
-                          <span>{cor.nome}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* PORCENTAGENS FINANCEIRAS + INTERRUPTOR SINAL ON/OFF */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200">
                   <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -692,7 +632,6 @@ export default function ModalConfiguracoes({
             </form>
           )}
 
-          {/* ABA 2: ALTERAR SENHA */}
           {aba === 'senha' && (
             <form onSubmit={salvarNovaSenha} className="space-y-4 max-w-md mx-auto py-2">
               <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 text-xs text-blue-900">
@@ -737,19 +676,17 @@ export default function ModalConfiguracoes({
             </form>
           )}
 
-          {/* ABA 3: SUGESTÕES / SOLICITAÇÕES DE MELHORIA */}
           {aba === 'sugestao' && (
             <div className="space-y-6">
               <form onSubmit={enviarSolicitacao} className="space-y-3.5">
                 <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">
-                  Sentiu falta de alguma função, cálculo ou ajuste no dia a dia? Envie direto para o administrador avaliar nas próximas atualizações.
+                  Sentiu falta de alguma função, cálculo ou ajuste no dia a dia? Envie direto para o
+                  administrador avaliar nas próximas atualizações.
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Tipo
-                    </label>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Tipo</label>
                     <select
                       value={categoriaSugestao}
                       onChange={(e) => setCategoriaSugestao(e.target.value)}
@@ -763,9 +700,7 @@ export default function ModalConfiguracoes({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Assunto *
-                    </label>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Assunto *</label>
                     <input
                       type="text"
                       required
@@ -839,7 +774,6 @@ export default function ModalConfiguracoes({
             </div>
           )}
 
-          {/* ABA 4: PAINEL ADMIN MASTER */}
           {aba === 'admin' && isAdmin && (
             <div className="space-y-6">
               {carregandoAdmin ? (
@@ -848,7 +782,6 @@ export default function ModalConfiguracoes({
                 </p>
               ) : (
                 <>
-                  {/* LISTA DE USUÁRIOS CADASTRADOS */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
@@ -923,7 +856,6 @@ export default function ModalConfiguracoes({
                     </div>
                   </div>
 
-                  {/* SOLICITAÇÕES DOS USUÁRIOS */}
                   <div className="pt-4 border-t border-gray-200 space-y-2.5">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
                       Solicitações & Sugestões Recebidas ({todasSolicitacoes.length})
@@ -985,18 +917,14 @@ export default function ModalConfiguracoes({
                               <div className="flex gap-1.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    atualizarSolicitacaoAdmin(sol.id, 'Em análise')
-                                  }
+                                  onClick={() => atualizarSolicitacaoAdmin(sol.id, 'Em análise')}
                                   className="px-2.5 py-1.5 bg-blue-100 text-blue-800 font-bold text-[11px] rounded-lg hover:bg-blue-200"
                                 >
                                   Analisar
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    atualizarSolicitacaoAdmin(sol.id, 'Concluído')
-                                  }
+                                  onClick={() => atualizarSolicitacaoAdmin(sol.id, 'Concluído')}
                                   className="px-2.5 py-1.5 bg-emerald-600 text-white font-bold text-[11px] rounded-lg hover:bg-emerald-700"
                                 >
                                   Concluir
@@ -1014,7 +942,6 @@ export default function ModalConfiguracoes({
           )}
         </div>
 
-        {/* RODAPÉ FIXO PARA SALVAR O PERFIL */}
         {aba === 'perfil' && (
           <div className="px-5 py-3.5 border-t border-gray-200 bg-white flex justify-end gap-2 shrink-0">
             {!modoOnboarding && (

@@ -1,23 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { supabase } from './supabaseClient';
-
-const comprimirFotoRef = (file: File, aoCarregar: (base64: string) => void) => {
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const max = 800;
-      const scale = Math.min(max / img.width, max / img.height, 1);
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-      aoCarregar(canvas.toDataURL('image/jpeg', 0.8));
-    };
-    img.src = ev.target?.result as string;
-  };
-  reader.readAsDataURL(file);
-};
+import { comprimirImagem } from './utilsCompartilhados';
 
 export default function FormOrcamentoPublico() {
   const [nome, setNome] = useState('');
@@ -33,9 +16,14 @@ export default function FormOrcamentoPublico() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) comprimirFotoRef(file, setFotoRef);
+    if (!file) return;
+    try {
+      setFotoRef(await comprimirImagem(file, 800, 0.8));
+    } catch {
+      setErro('Não foi possível processar a imagem selecionada.');
+    }
   };
 
   const enviarBriefing = async (e: React.FormEvent) => {
@@ -49,11 +37,15 @@ export default function FormOrcamentoPublico() {
     setErro('');
 
     try {
+      const params = new URLSearchParams(window.location.search);
+      const donoId = params.get('u');
+      const estudioUrl = params.get('estudio') || 'Baiersart';
       const descricaoCompleta = regiao.trim()
         ? `${ideia.trim()} (${regiao.trim()})`
         : ideia.trim();
 
       const { error } = await supabase.from('clientes').insert({
+        ...(donoId ? { user_id: donoId } : {}),
         nome: nome.trim(),
         cpf: '-',
         nascimento: '-',
@@ -62,27 +54,24 @@ export default function FormOrcamentoPublico() {
         telefone: whatsapp.trim(),
         email: '-',
         cidade: 'Curitiba/PR',
-        regiao_corpo: regiao.trim() || '',
+        regiao_corpo: regiao.trim(),
         descricao_procedimento: ideia.trim(),
         status: 'Orçamento Aberto',
         tipo: 'novo',
         orcamento_pendente: {
           valor: 0,
-          estudio: 'Baiersart',
+          estudio: estudioUrl,
           descricao: descricaoCompleta,
           data: new Date().toLocaleDateString('pt-BR'),
-          fotoRef: fotoRef || undefined
+          ...(fotoRef ? { fotoRef } : {}),
         },
         alertas_saude: [],
         respostas_resumo: [],
-        assinatura_tipo: 'Pendente de preenchimento'
+        assinatura_tipo: 'Pendente de preenchimento',
       });
 
-      if (error) {
-        setErro('Não foi possível enviar agora. Tente novamente em instantes.');
-      } else {
-        setEnviado(true);
-      }
+      if (error) setErro('Não foi possível enviar agora. Tente novamente em instantes.');
+      else setEnviado(true);
     } catch {
       setErro('Erro de conexão. Verifique sua internet e tente novamente.');
     } finally {
@@ -100,7 +89,7 @@ export default function FormOrcamentoPublico() {
           <div className="space-y-1.5">
             <h1 className="text-2xl font-bold text-gray-800">Pedido Recebido!</h1>
             <p className="text-sm text-gray-600 leading-relaxed">
-              Valeu, <strong>{nome.split(' ')[0]}</strong>! Já recebemos sua ideia aqui no estúdio{' '}
+              Valeu, <strong>{nome.trim().split(' ')[0]}</strong>! Já recebemos sua ideia no estúdio{' '}
               <strong>BaiersArt</strong>. Em breve te chamamos no WhatsApp com o orçamento.
             </p>
           </div>
@@ -133,7 +122,7 @@ export default function FormOrcamentoPublico() {
           </div>
           <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Pedir Orçamento</h1>
           <p className="text-xs text-gray-500">
-            Preencha rapidinho sua ideia e te respondemos no WhatsApp em ate 24h
+            Preencha rapidinho sua ideia e te respondemos no WhatsApp em até 24h
           </p>
         </div>
 
@@ -223,14 +212,8 @@ export default function FormOrcamentoPublico() {
               />
               {fotoRef ? (
                 <div className="space-y-2">
-                  <img
-                    src={fotoRef}
-                    alt="Referência"
-                    className="h-32 mx-auto object-contain rounded-lg"
-                  />
-                  <p className="text-[11px] text-blue-600 font-semibold">
-                    Toque para trocar a imagem
-                  </p>
+                  <img src={fotoRef} alt="Referência" className="h-32 mx-auto object-contain rounded-lg" />
+                  <p className="text-[11px] text-blue-600 font-semibold">Toque para trocar a imagem</p>
                 </div>
               ) : (
                 <p className="text-xs font-semibold text-gray-500 py-1">

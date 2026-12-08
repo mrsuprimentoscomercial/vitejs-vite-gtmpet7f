@@ -15,18 +15,19 @@ export type DadosDocumento = {
   email: string;
   enderecoCompleto: string;
   tipoSanguineo: string;
+  comoConheceu?: string;
   profissional?: string;
   servico?: string;
   regiaoCorpo?: string;
   descricaoProcedimento?: string;
-  respostas: { texto: string; resposta: string; obs?: string }[];
+  respostas: { id?: number; texto: string; resposta: string; obs?: string }[];
   assinaturaTipo: string;
   assinaturaImg?: string | null;
   sessoes?: SessaoHistorico[];
 };
 
-export const clienteParaDocumento = (cli: ClientePerfil): DadosDocumento => ({
-  estudio: 'Baiersart',
+export const clienteParaDocumento = (cli: ClientePerfil, estudio = 'Baiersart'): DadosDocumento => ({
+  estudio,
   nome: cli.nome,
   cpf: cli.cpf || '-',
   rg: cli.rg || '-',
@@ -38,18 +39,22 @@ export const clienteParaDocumento = (cli: ClientePerfil): DadosDocumento => ({
     ? `${cli.endereco}, ${cli.bairro || '-'} - ${cli.cidade} (CEP: ${cli.cep || '-'})`
     : cli.cidade || '-',
   tipoSanguineo: cli.tipoSanguineo || 'Não informado',
+  comoConheceu: cli.comoConheceu,
   servico: cli.servico,
   regiaoCorpo: cli.regiaoCorpo,
   descricaoProcedimento: cli.descricaoProcedimento,
   respostas: cli.respostasResumo.map((r) => ({
     texto: r.pergunta,
     resposta: r.resposta,
-    obs: r.obs
+    obs: r.obs,
   })),
   assinaturaTipo: cli.assinaturaTipo,
   assinaturaImg: cli.assinaturaImg || null,
-  sessoes: cli.sessoes
+  sessoes: cli.sessoes,
 });
+
+const detectarFormatoDataUrl = (dataUrl: string): 'JPEG' | 'PNG' =>
+  dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg') ? 'JPEG' : 'PNG';
 
 export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -57,7 +62,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   const corPrimaria: [number, number, number] = isRedFox ? [234, 88, 12] : [30, 58, 138];
   const nomeEstudio = isRedFox ? 'THE RED FOX TATTOO' : 'BAIERSART TATTOO STUDIO';
 
-  // Cabeçalho estilizado
   doc.setFillColor(...corPrimaria);
   doc.rect(0, 0, 210, 30, 'F');
 
@@ -69,7 +73,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.text('FICHA DE ANAMNESE, TERMO DE CONSENTIMENTO (LGPD) E DOSSIÊ', 14, 20);
-
   doc.setFontSize(8);
   doc.text(`Emitido em: ${new Date().toLocaleString('pt-BR')}`, 14, 26);
 
@@ -101,7 +104,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
     doc.text(l1, 16, y);
     doc.setFont('helvetica', 'normal');
     doc.text(v1 || '-', 42, y);
-
     doc.setFont('helvetica', 'bold');
     doc.text(l2, 112, y);
     doc.setFont('helvetica', 'normal');
@@ -109,7 +111,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
     y += 5.5;
   };
 
-  // 1. Identificação
   tituloSecao('1. IDENTIFICAÇÃO DO CLIENTE');
   linhaDupla('Nome:', docDados.nome, 'CPF:', docDados.cpf);
   linhaDupla('Nascimento:', docDados.nascimento, 'RG:', docDados.rg);
@@ -124,7 +125,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   doc.text(endLinhas, 42, y);
   y += endLinhas.length * 4.5 + 4;
 
-  // 2. Procedimento (se preenchido)
   if (docDados.servico || docDados.profissional || docDados.descricaoProcedimento) {
     tituloSecao('2. DADOS DO PROCEDIMENTO');
     linhaDupla('Profissional:', docDados.profissional || 'Baiers', 'Serviço:', docDados.servico || '-');
@@ -132,16 +132,15 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
     y += 2;
   }
 
-  // 3. Avaliação de Saúde
   tituloSecao('3. AVALIAÇÃO DE SAÚDE (ANAMNESE)');
   if (docDados.respostas.length > 0) {
     docDados.respostas.forEach((item, idx) => {
+      const prefixo = item.id && !item.texto.startsWith(`${item.id}.`) ? `${item.id}. ` : '';
       const obsTexto = item.obs ? ` — Obs: ${item.obs}` : '';
-      const linhas = doc.splitTextToSize(`${item.texto}${obsTexto}`, 152);
+      const linhas = doc.splitTextToSize(`${prefixo}${item.texto}${obsTexto}`, 152);
       const alturaLinha = Math.max(6.5, linhas.length * 4.2 + 2);
 
       garantirEspaco(alturaLinha);
-
       if (idx % 2 === 0) {
         doc.setFillColor(249, 250, 251);
         doc.rect(14, y - 4, 182, alturaLinha, 'F');
@@ -171,7 +170,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
     y += 7;
   }
 
-  // 4. Termo e Assinatura
   y += 4;
   tituloSecao('4. TERMO DE RESPONSABILIDADE E ASSINATURA');
   doc.setFont('helvetica', 'normal');
@@ -186,7 +184,21 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   doc.roundedRect(14, y, 182, 26, 2, 2);
 
   if (docDados.assinaturaImg) {
-    doc.addImage(docDados.assinaturaImg, 'PNG', 72, y + 2, 66, 15);
+    try {
+      doc.addImage(
+        docDados.assinaturaImg,
+        detectarFormatoDataUrl(docDados.assinaturaImg),
+        72,
+        y + 2,
+        66,
+        15
+      );
+    } catch {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(docDados.assinaturaTipo, 105, y + 11, { align: 'center' });
+    }
   } else {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
@@ -202,7 +214,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
   doc.text(docDados.nome || 'Assinatura do Cliente', 105, y + 23, { align: 'center' });
   y += 34;
 
-  // 5. Histórico de Sessões (quando existir)
   if (docDados.sessoes && docDados.sessoes.length > 0) {
     tituloSecao(`5. HISTÓRICO DE PROCEDIMENTOS E PAGAMENTOS (${docDados.sessoes.length})`);
     docDados.sessoes.forEach((s, idx) => {
@@ -212,7 +223,6 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
       const alturaCard = 18 + (matLinhas.length > 0 ? matLinhas.length * 4 + 2 : 0);
 
       garantirEspaco(alturaCard + 4);
-
       doc.setFillColor(249, 250, 251);
       doc.setDrawColor(229, 231, 235);
       doc.roundedRect(14, y - 4, 182, alturaCard, 2, 2, 'FD');
@@ -222,12 +232,10 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
       doc.setFontSize(9.5);
       doc.text(`${idx + 1}. ${s.descricao} — ${s.regiao}`, 18, y + 1);
 
+      const corSessao: [number, number, number] =
+        s.estudio === 'Red Fox' ? [234, 88, 12] : [30, 58, 138];
       doc.setFontSize(8);
-      doc.setTextColor(
-        s.estudio === 'Red Fox' ? 234 : 30,
-        s.estudio === 'Red Fox' ? 88 : 58,
-        s.estudio === 'Red Fox' ? 12 : 138
-      );
+      doc.setTextColor(...corSessao);
       doc.text(`${s.estudio} • ${s.data}`, 192, y + 1, { align: 'right' });
 
       doc.setTextColor(55, 65, 81);
@@ -255,7 +263,7 @@ export const gerarPDFDocumento = (docDados: DadosDocumento) => {
 
 export function ModalDocumentoFicha({
   dados,
-  onFechar
+  onFechar,
 }: {
   dados: DadosDocumento;
   onFechar: () => void;
@@ -317,30 +325,19 @@ export function ModalDocumentoFicha({
                     <span className="text-[10px] text-gray-400 block">Nome Completo</span>
                     <strong className="text-sm text-gray-900">{dados.nome || '-'}</strong>
                   </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">CPF</span>
-                    <strong>{dados.cpf || '-'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">Nascimento</span>
-                    <strong>{dados.nascimento || '-'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">WhatsApp</span>
-                    <strong>{dados.whatsapp || '-'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">Sexo</span>
-                    <strong>{dados.sexo || '-'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">Tipo Sanguíneo</span>
-                    <strong>{dados.tipoSanguineo}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-gray-400 block">E-mail</span>
-                    <strong className="truncate block">{dados.email || '-'}</strong>
-                  </div>
+                  {[
+                    ['CPF', dados.cpf],
+                    ['Nascimento', dados.nascimento],
+                    ['WhatsApp', dados.whatsapp],
+                    ['Sexo', dados.sexo],
+                    ['Tipo Sanguíneo', dados.tipoSanguineo],
+                    ['E-mail', dados.email],
+                  ].map(([label, val]) => (
+                    <div key={label}>
+                      <span className="text-[10px] text-gray-400 block">{label}</span>
+                      <strong className="truncate block">{val || '-'}</strong>
+                    </div>
+                  ))}
                   <div className="col-span-2 sm:col-span-3 pt-1 border-t border-gray-200/70">
                     <span className="text-[10px] text-gray-400 block">Endereço</span>
                     <strong>{dados.enderecoCompleto}</strong>
@@ -348,36 +345,69 @@ export function ModalDocumentoFicha({
                 </div>
               </div>
 
+              {(dados.profissional || dados.servico || dados.regiaoCorpo || dados.descricaoProcedimento) && (
+                <div>
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
+                    2. Dados do Procedimento
+                  </h4>
+                  <div className="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-100">
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Profissional</span>
+                      <strong>{dados.profissional || 'Baiers'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Serviço</span>
+                      <strong>{dados.servico || '-'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Região do Corpo</span>
+                      <strong>{dados.regiaoCorpo || '-'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Descrição</span>
+                      <strong>{dados.descricaoProcedimento || '-'}</strong>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
-                  2. Avaliação de Saúde
+                  3. Avaliação de Saúde
                 </h4>
                 {dados.respostas.length > 0 ? (
                   <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                    {dados.respostas.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="px-3.5 py-2.5 flex justify-between items-start gap-3 odd:bg-gray-50/50"
-                      >
-                        <div>
-                          <p className="text-gray-800 font-medium">{item.texto}</p>
-                          {item.obs && (
-                            <p className="text-[11px] text-blue-700 mt-0.5">Obs: {item.obs}</p>
-                          )}
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
-                            item.resposta === 'Sim'
-                              ? 'bg-red-100 text-red-700'
-                              : item.resposta === 'Não'
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-gray-200 text-gray-600'
-                          }`}
+                    {dados.respostas.map((item, idx) => {
+                      const prefixo =
+                        item.id && !item.texto.startsWith(`${item.id}.`) ? `${item.id}. ` : '';
+                      return (
+                        <div
+                          key={item.id ?? idx}
+                          className="px-3.5 py-2.5 flex justify-between items-start gap-3 odd:bg-gray-50/50"
                         >
-                          {item.resposta}
-                        </span>
-                      </div>
-                    ))}
+                          <div>
+                            <p className="text-gray-800 font-medium">
+                              {prefixo}
+                              {item.texto}
+                            </p>
+                            {item.obs && (
+                              <p className="text-[11px] text-blue-700 mt-0.5">Obs: {item.obs}</p>
+                            )}
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
+                              item.resposta === 'Sim'
+                                ? 'bg-red-100 text-red-700'
+                                : item.resposta === 'Não'
+                                ? 'bg-green-100 text-green-700'
+                                : 'bg-gray-200 text-gray-600'
+                            }`}
+                          >
+                            {item.resposta}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-gray-400 italic">Ficha aguardando preenchimento.</p>
@@ -386,7 +416,7 @@ export function ModalDocumentoFicha({
 
               <div>
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-2">
-                  3. Termo e Assinatura
+                  4. Termo e Assinatura
                 </h4>
                 <p className="text-[11px] text-gray-500 leading-relaxed mb-4">{TERMOS_TEXTO}</p>
                 <div className="border border-gray-200 rounded-xl p-4 text-center bg-gray-50/50">

@@ -1,11 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
+import {
+  FOTO_PRODUTO_PADRAO as FOTO_PADRAO,
+  calcularBaixaTinta,
+  comprimirImagem,
+  detectarVolumeMlPeloNome,
+  mapProdutoRow as mapProdutoBanco,
+} from './utilsCompartilhados';
 import type { Produto } from './types';
 
 interface EstoqueProps {
   produtos: Produto[];
   setProdutos: React.Dispatch<React.SetStateAction<Produto[]>>;
+  userId?: string;
+  isAdminRole?: boolean;
 }
 
 type KitItem = { produtoId: number; nome: string; qtd: number };
@@ -28,82 +37,11 @@ type PedidoCompra = {
 
 const CATEGORIAS = ['Todas', 'Agulhas', 'Tintas', 'Biossegurança', 'Diversos', 'Aftercare'];
 const CATEGORIAS_PRODUTO = CATEGORIAS.filter((c) => c !== 'Todas');
-const FOTO_PADRAO =
-  'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
+const PIN_ESTOQUE = import.meta.env.VITE_ESTOQUE_PIN || '1234';
 
 const formatarMl = (valor: number) => {
   const arred = Math.round(valor * 10) / 10;
   return Number.isInteger(arred) ? String(arred) : arred.toFixed(1).replace('.', ',');
-};
-
-const detectarVolumeMlPeloNome = (nome: string): number => {
-  const m = (nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
-  if (m) {
-    const val = parseFloat(m[1].replace(',', '.'));
-    if (val > 0) return val;
-  }
-  return 30;
-};
-
-const calcularBaixaTinta = (prod: Produto, mlGasto: number) => {
-  const volume =
-    prod.volumeFrascoMl && prod.volumeFrascoMl > 0
-      ? prod.volumeFrascoMl
-      : detectarVolumeMlPeloNome(prod.nome);
-
-  if (prod.quantidade <= 0) {
-    return { novaQtd: 0, novoMlRestante: 0, volume };
-  }
-
-  const mlAbertoAtual =
-    prod.mlRestante !== undefined && prod.mlRestante > 0
-      ? Math.min(prod.mlRestante, volume)
-      : volume;
-
-  const totalMlAntes = (prod.quantidade - 1) * volume + mlAbertoAtual;
-  const totalMlDepois = Math.max(0, Number((totalMlAntes - mlGasto).toFixed(2)));
-
-  if (totalMlDepois <= 0) {
-    return { novaQtd: 0, novoMlRestante: 0, volume };
-  }
-
-  const novaQtd = Math.ceil(totalMlDepois / volume);
-  const resto = Number((totalMlDepois % volume).toFixed(2));
-  const novoMlRestante = resto === 0 ? volume : resto;
-
-  return { novaQtd, novoMlRestante, volume };
-};
-
-const mapProdutoBanco = (p: any): Produto => {
-  const ehTinta = (p.categoria || '') === 'Tintas';
-  const volumeFrascoMl = ehTinta
-    ? Number(p.volume_frasco_ml) > 0
-      ? Number(p.volume_frasco_ml)
-      : detectarVolumeMlPeloNome(p.nome)
-    : undefined;
-  const mlRestante = ehTinta
-    ? p.ml_restante !== null && p.ml_restante !== undefined
-      ? Number(p.ml_restante)
-      : (p.quantidade ?? 0) > 0
-      ? volumeFrascoMl
-      : 0
-    : undefined;
-
-  return {
-    id: p.id,
-    nome: p.nome,
-    marca: p.marca,
-    categoria: p.categoria,
-    quantidade: p.quantidade,
-    minimo: p.minimo,
-    medida: p.medida,
-    custoUnitario: Number(p.custo_unitario) || 0,
-    foto: p.foto || FOTO_PADRAO,
-    lote: p.lote || '-',
-    validade: p.validade || '-',
-    volumeFrascoMl,
-    mlRestante
-  };
 };
 
 const isVencendo = (validade: string) => {
@@ -112,37 +50,13 @@ const isVencendo = (validade: string) => {
   hoje.setHours(0, 0, 0, 0);
   const dataVal = new Date(`${validade}T00:00:00`);
   if (isNaN(dataVal.getTime())) return false;
-  const diffDias = Math.ceil((dataVal.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24));
+  const diffDias = Math.ceil((dataVal.getTime() - hoje.getTime()) / 86_400_000);
   return diffDias <= 30;
 };
 
-const comprimirFotoProduto = (
-  e: React.ChangeEvent<HTMLInputElement>,
-  aoCarregar: (base64: string) => void
-) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const max = 480;
-      const scale = Math.min(max / img.width, max / img.height, 1);
-      canvas.width = img.width * scale;
-      canvas.height = img.height * scale;
-      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-      aoCarregar(canvas.toDataURL('image/jpeg', 0.8));
-    };
-    img.src = ev.target?.result as string;
-  };
-  reader.readAsDataURL(file);
-};
-
-// Indicador visual em formato de frasco/tubo de tinta com nível em mL
 const BateriaTinta = ({
   mlRestante,
-  volumeTotal
+  volumeTotal,
 }: {
   mlRestante: number;
   volumeTotal: number;
@@ -186,22 +100,14 @@ const BateriaTinta = ({
           </clipPath>
         </defs>
 
-        {/* Bico aplicador + tampa preta do tubo */}
         <path d="M12.6 2.2 C12.6 1.4 15.4 1.4 15.4 2.2 L16.4 7.6 L11.6 7.6 Z" fill="#1f2937" />
         <rect x="9.6" y="7.2" width="8.8" height="3.6" rx="1.2" fill="#374151" />
 
-        {/* Fundo do frasco + nível do líquido */}
         <path d={corpoPath} fill="#f9fafb" />
         <g clipPath={`url(#${clipId})`}>
           {alturaLiquido > 0 && (
             <>
-              <rect
-                x="4.5"
-                y={yLiquido}
-                width="19"
-                height={alturaLiquido + 2}
-                fill={corLiquido}
-              />
+              <rect x="4.5" y={yLiquido} width="19" height={alturaLiquido + 2} fill={corLiquido} />
               <rect
                 x="4.5"
                 y={yLiquido}
@@ -214,7 +120,6 @@ const BateriaTinta = ({
           )}
         </g>
 
-        {/* Reflexo do plástico e marcações de mL */}
         <line
           x1="8.3"
           y1="15.8"
@@ -233,7 +138,6 @@ const BateriaTinta = ({
           strokeLinecap="round"
         />
 
-        {/* Contorno do tubo */}
         <path
           d={corpoPath}
           fill="none"
@@ -250,7 +154,14 @@ const BateriaTinta = ({
   );
 };
 
-export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
+export default function Estoque({
+  produtos,
+  setProdutos,
+  userId,
+  isAdminRole = false,
+}: EstoqueProps) {
+  const { aviso, confirmar } = useNotificacao();
+
   const [kitsAtivos, setKitsAtivos] = useState<boolean>(
     () => localStorage.getItem('baiersart_usar_kits') !== 'false'
   );
@@ -268,7 +179,6 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       return proximo;
     });
   };
-  const { aviso, confirmar } = useNotificacao();
 
   const [abaAtiva, setAbaAtiva] = useState<'catalogo' | 'kits' | 'novo' | 'historico'>('catalogo');
   const [filtroCat, setFiltroCat] = useState('Todas');
@@ -280,7 +190,6 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const [kits, setKits] = useState<Kit[]>([]);
   const [salvando, setSalvando] = useState(false);
 
-  // Formulário unificado (Criar + Editar Produto)
   const [produtoEditandoId, setProdutoEditandoId] = useState<number | null>(null);
   const [novoNome, setNovoNome] = useState('');
   const [novaMarca, setNovaMarca] = useState('');
@@ -296,7 +205,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const [volumeFrascoStr, setVolumeFrascoStr] = useState('30');
   const [mlRestanteStr, setMlRestanteStr] = useState('30');
 
-  const [isAdminAutenticado, setIsAdminAutenticado] = useState(false);
+  const [isAdminAutenticado, setIsAdminAutenticado] = useState<boolean>(Boolean(isAdminRole));
   const [modalPinAcao, setModalPinAcao] = useState<{
     tipo: 'editar' | 'novo';
     produto?: Produto;
@@ -326,21 +235,30 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const [novoKitItens, setNovoKitItens] = useState<{ [id: number]: number }>({});
 
   useEffect(() => {
+    if (isAdminRole) setIsAdminAutenticado(true);
+  }, [isAdminRole]);
+
+  useEffect(() => {
     let ativo = true;
     const carregarExtras = async () => {
-      const [pedidosRes, kitsRes] = await Promise.all([
-        supabase.from('pedidos_compra').select('*').order('id', { ascending: false }),
-        supabase.from('kits').select('*').order('id', { ascending: true })
-      ]);
+      let pedidosQuery = supabase.from('pedidos_compra').select('*').order('id', { ascending: false });
+      let kitsQuery = supabase.from('kits').select('*').order('id', { ascending: true });
 
+      if (userId && !isAdminRole) {
+        pedidosQuery = pedidosQuery.eq('user_id', userId);
+        kitsQuery = kitsQuery.eq('user_id', userId);
+      }
+
+      const [pedidosRes, kitsRes] = await Promise.all([pedidosQuery, kitsQuery]);
       if (!ativo) return;
+
       if (pedidosRes.data) {
         setHistoricoCompras(
           pedidosRes.data.map((p: any) => ({
             id: p.id,
             data: p.data,
             status: p.status,
-            itens: p.itens || []
+            itens: p.itens || [],
           }))
         );
       }
@@ -353,7 +271,17 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [userId, isAdminRole]);
+
+  const aoSelecionarFotoProduto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setNovaFoto(await comprimirImagem(file, 480, 0.8));
+    } catch {
+      aviso('Não foi possível processar a foto do produto.', 'erro');
+    }
+  };
 
   const limparFormularioProduto = () => {
     setProdutoEditandoId(null);
@@ -406,9 +334,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   const recalcularUnitario = (qtdTexto: string, totalTexto: string) => {
     const qtd = parseFloat(qtdTexto.replace(',', '.'));
     const total = parseFloat(totalTexto.replace(',', '.'));
-    if (qtd > 0 && total > 0) {
-      setNovoCustoStr((total / qtd).toFixed(2));
-    }
+    if (qtd > 0 && total > 0) setNovoCustoStr((total / qtd).toFixed(2));
   };
 
   const aoAlterarQtdForm = (val: string) => {
@@ -513,7 +439,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     }
     setItensAvulsosCompra((prev) => [
       ...prev,
-      { id: Date.now(), nome: nomeItemAvulso.trim(), qtd: Math.max(1, qtdItemAvulso) }
+      { id: Date.now(), nome: nomeItemAvulso.trim(), qtd: Math.max(1, qtdItemAvulso) },
     ]);
     setNomeItemAvulso('');
     setQtdItemAvulso(1);
@@ -538,7 +464,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         marca: p.marca,
         medida: p.medida,
         qtdSolicitada: quantidadesCompra[p.id] || 0,
-        qtdRecebida: quantidadesCompra[p.id] || 0
+        qtdRecebida: quantidadesCompra[p.id] || 0,
       })),
       ...itensAvulsosValidos.map((a) => ({
         produtoId: null,
@@ -546,16 +472,17 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         marca: 'Novo (Editar)',
         medida: 'unid.',
         qtdSolicitada: a.qtd,
-        qtdRecebida: a.qtd
-      }))
+        qtdRecebida: a.qtd,
+      })),
     ];
 
     const { data, error } = await supabase
       .from('pedidos_compra')
       .insert({
+        ...(userId ? { user_id: userId } : {}),
         data: new Date().toLocaleDateString('pt-BR'),
         status: 'pendente',
-        itens: itensDoPedido
+        itens: itensDoPedido,
       })
       .select()
       .single();
@@ -567,7 +494,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
 
     setHistoricoCompras((prev) => [
       { id: data.id, data: data.data, status: data.status, itens: data.itens },
-      ...prev
+      ...prev,
     ]);
     setModalListaCompras(false);
     setAbaAtiva('historico');
@@ -578,116 +505,121 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
     if (!pedidoConferencia) return;
     setSalvando(true);
 
-    const recebidosPorId = new Map<number, number>();
-    const novosAvulsos: ItemPedido[] = [];
-    const itensFaltantes: ItemPedido[] = [];
+    try {
+      const recebidosPorId = new Map<number, number>();
+      const novosAvulsos: ItemPedido[] = [];
+      const itensFaltantes: ItemPedido[] = [];
 
-    for (const item of pedidoConferencia.itens) {
-      if (item.qtdRecebida > 0) {
-        if (item.produtoId !== null) recebidosPorId.set(item.produtoId, item.qtdRecebida);
-        else novosAvulsos.push(item);
+      for (const item of pedidoConferencia.itens) {
+        if (item.qtdRecebida > 0) {
+          if (item.produtoId !== null) recebidosPorId.set(item.produtoId, item.qtdRecebida);
+          else novosAvulsos.push(item);
+        }
+        const diferenca = item.qtdSolicitada - item.qtdRecebida;
+        if (diferenca > 0) {
+          itensFaltantes.push({ ...item, qtdSolicitada: diferenca, qtdRecebida: diferenca });
+        }
       }
-      const diferenca = item.qtdSolicitada - item.qtdRecebida;
-      if (diferenca > 0) {
-        itensFaltantes.push({ ...item, qtdSolicitada: diferenca, qtdRecebida: diferenca });
-      }
-    }
 
-    const updatesProdutos: PromiseLike<any>[] = [];
-    const estoqueAtualizado = produtos.map((prod) => {
-      const qtdRecebida = recebidosPorId.get(prod.id);
-      if (!qtdRecebida) return prod;
-      const novaQtdProd = prod.quantidade + qtdRecebida;
+      const updatesProdutos: PromiseLike<any>[] = [];
+      const estoqueAtualizado = produtos.map((prod) => {
+        const qtdRecebida = recebidosPorId.get(prod.id);
+        if (!qtdRecebida) return prod;
+        const novaQtdProd = prod.quantidade + qtdRecebida;
 
-      if (prod.categoria === 'Tintas' && prod.quantidade === 0) {
-        const vol = prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
+        if (prod.categoria === 'Tintas' && prod.quantidade === 0) {
+          const vol = prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
+          updatesProdutos.push(
+            supabase
+              .from('produtos')
+              .update({ quantidade: novaQtdProd, ml_restante: vol, volume_frasco_ml: vol })
+              .eq('id', prod.id)
+          );
+          return { ...prod, quantidade: novaQtdProd, mlRestante: vol, volumeFrascoMl: vol };
+        }
+
         updatesProdutos.push(
-          supabase
-            .from('produtos')
-            .update({ quantidade: novaQtdProd, ml_restante: vol, volume_frasco_ml: vol })
-            .eq('id', prod.id)
+          supabase.from('produtos').update({ quantidade: novaQtdProd }).eq('id', prod.id)
         );
-        return { ...prod, quantidade: novaQtdProd, mlRestante: vol, volumeFrascoMl: vol };
-      }
+        return { ...prod, quantidade: novaQtdProd };
+      });
 
-      updatesProdutos.push(
-        supabase.from('produtos').update({ quantidade: novaQtdProd }).eq('id', prod.id)
-      );
-      return { ...prod, quantidade: novaQtdProd };
-    });
-
-    const insertsAvulsos = novosAvulsos.map((item) =>
-      supabase
-        .from('produtos')
-        .insert({
-          nome: item.nome,
-          marca: 'Pendente de Edição',
-          categoria: 'Diversos',
-          quantidade: item.qtdRecebida,
-          minimo: 3,
-          medida: item.medida || 'unid.',
-          custo_unitario: 0,
-          foto: FOTO_PADRAO,
-          lote: '-',
-          validade: '-'
-        })
-        .select()
-        .single()
-    );
-
-    const houveFalta = itensFaltantes.length > 0;
-    const novoStatus = (houveFalta ? 'parcial' : 'baixada') as 'parcial' | 'baixada';
-
-    const [, novosRes] = await Promise.all([
-      Promise.all([
-        ...updatesProdutos,
+      const insertsAvulsos = novosAvulsos.map((item) =>
         supabase
+          .from('produtos')
+          .insert({
+            ...(userId ? { user_id: userId } : {}),
+            nome: item.nome,
+            marca: 'Pendente de Edição',
+            categoria: 'Diversos',
+            quantidade: item.qtdRecebida,
+            minimo: 3,
+            medida: item.medida || 'unid.',
+            custo_unitario: 0,
+            foto: FOTO_PADRAO,
+            lote: '-',
+            validade: '-',
+          })
+          .select()
+          .single()
+      );
+
+      const houveFalta = itensFaltantes.length > 0;
+      const novoStatus = (houveFalta ? 'parcial' : 'baixada') as 'parcial' | 'baixada';
+
+      const [, novosRes] = await Promise.all([
+        Promise.all([
+          ...updatesProdutos,
+          supabase
+            .from('pedidos_compra')
+            .update({ status: novoStatus, itens: pedidoConferencia.itens })
+            .eq('id', pedidoConferencia.id),
+        ]),
+        Promise.all(insertsAvulsos),
+      ]);
+
+      const novosProdutosCriados = novosRes
+        .map((r) => r.data)
+        .filter(Boolean)
+        .map(mapProdutoBanco);
+
+      setProdutos([...estoqueAtualizado, ...novosProdutosCriados]);
+
+      let listaPedidosAtualizada = historicoCompras.map((ped) =>
+        ped.id === pedidoConferencia.id ? { ...pedidoConferencia, status: novoStatus } : ped
+      );
+
+      if (houveFalta && recriarPendentesFaltantes) {
+        const { data: residualData } = await supabase
           .from('pedidos_compra')
-          .update({ status: novoStatus, itens: pedidoConferencia.itens })
-          .eq('id', pedidoConferencia.id)
-      ]),
-      Promise.all(insertsAvulsos)
-    ]);
+          .insert({
+            ...(userId ? { user_id: userId } : {}),
+            data: `${new Date().toLocaleDateString('pt-BR')} (Residual)`,
+            status: 'pendente',
+            itens: itensFaltantes,
+          })
+          .select()
+          .single();
 
-    const novosProdutosCriados = novosRes
-      .map((r) => r.data)
-      .filter(Boolean)
-      .map(mapProdutoBanco);
-
-    setProdutos([...estoqueAtualizado, ...novosProdutosCriados]);
-
-    let listaPedidosAtualizada = historicoCompras.map((ped) =>
-      ped.id === pedidoConferencia.id ? { ...pedidoConferencia, status: novoStatus } : ped
-    );
-
-    if (houveFalta && recriarPendentesFaltantes) {
-      const { data: residualData } = await supabase
-        .from('pedidos_compra')
-        .insert({
-          data: `${new Date().toLocaleDateString('pt-BR')} (Residual)`,
-          status: 'pendente',
-          itens: itensFaltantes
-        })
-        .select()
-        .single();
-
-      if (residualData) {
-        listaPedidosAtualizada = [
-          {
-            id: residualData.id,
-            data: residualData.data,
-            status: residualData.status,
-            itens: residualData.itens
-          },
-          ...listaPedidosAtualizada
-        ];
+        if (residualData) {
+          listaPedidosAtualizada = [
+            {
+              id: residualData.id,
+              data: residualData.data,
+              status: residualData.status,
+              itens: residualData.itens,
+            },
+            ...listaPedidosAtualizada,
+          ];
+        }
       }
-    }
 
-    setHistoricoCompras(listaPedidosAtualizada);
-    setSalvando(false);
-    setPedidoConferencia(null);
-    aviso('Entrada de estoque confirmada!', 'sucesso');
+      setHistoricoCompras(listaPedidosAtualizada);
+      setPedidoConferencia(null);
+      aviso('Entrada de estoque confirmada!', 'sucesso');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const solicitarAcessoAdmin = (tipo: 'editar' | 'novo', produto?: Produto) => {
@@ -708,7 +640,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
   };
 
   const validarPinAdmin = () => {
-    if (pinInput === '1234') {
+    if (pinInput === PIN_ESTOQUE) {
       setIsAdminAutenticado(true);
       if (modalPinAcao?.tipo === 'editar' && modalPinAcao.produto) {
         abrirFormularioEditarProduto(modalPinAcao.produto);
@@ -718,7 +650,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       setModalPinAcao(null);
       setPinInput('');
     } else {
-      aviso('PIN de Administrador incorreto! (Dica: 1234)', 'erro');
+      aviso('PIN de Administrador incorreto.', 'erro');
     }
   };
 
@@ -759,7 +691,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       lote: novoLote.trim() || '-',
       validade: novaValidade || '-',
       volume_frasco_ml: volMl,
-      ml_restante: mlAtual
+      ml_restante: mlAtual,
     };
 
     setSalvando(true);
@@ -792,7 +724,10 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
 
     const { data, error } = await supabase
       .from('produtos')
-      .insert(payloadBanco)
+      .insert({
+        ...(userId ? { user_id: userId } : {}),
+        ...payloadBanco,
+      })
       .select()
       .single();
 
@@ -825,7 +760,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         limparFormularioProduto();
         setAbaAtiva('catalogo');
         aviso('Produto excluído do catálogo.', 'sucesso');
-      }
+      },
     });
   };
 
@@ -842,21 +777,21 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         }
         setKits((prev) => prev.filter((k) => k.id !== id));
         aviso('Kit removido.', 'sucesso');
-      }
+      },
     });
   };
 
   const confirmarUsoKit = async () => {
     if (!kitParaUsar) return;
 
-    if (modoBaixaKit === 'cliente' && !clienteSelecionadoKit) {
+    if (modoBaixaKit === 'cliente' && !clienteSelecionadoKit.trim()) {
       aviso('Selecione um cliente para vincular o lote e os materiais!', 'aviso');
       return;
     }
 
     if (modoBaixaKit === 'admin') {
-      if (pinAdminKit !== '1234') {
-        aviso('Senha de Administrador incorreta! (Dica: use 1234)', 'erro');
+      if (!isAdminRole && pinAdminKit !== PIN_ESTOQUE) {
+        aviso('PIN de Administrador incorreto.', 'erro');
         return;
       }
       if (!motivoAvulso.trim()) {
@@ -880,7 +815,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
             .update({
               quantidade: novaQtd,
               ml_restante: novoMlRestante,
-              volume_frasco_ml: volume
+              volume_frasco_ml: volume,
             })
             .eq('id', prod.id)
         );
@@ -888,7 +823,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
           ...prod,
           quantidade: novaQtd,
           mlRestante: novoMlRestante,
-          volumeFrascoMl: volume
+          volumeFrascoMl: volume,
         };
       }
 
@@ -933,7 +868,11 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
 
     const { data, error } = await supabase
       .from('kits')
-      .insert({ nome: novoKitNome.trim(), itens: itensSelecionados })
+      .insert({
+        ...(userId ? { user_id: userId } : {}),
+        nome: novoKitNome.trim(),
+        itens: itensSelecionados,
+      })
       .select()
       .single();
 
@@ -954,7 +893,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
       if (!prev) return null;
       return {
         ...prev,
-        itens: prev.itens.map((it, i) => (i === index ? { ...it, qtdRecebida: novaQtd } : it))
+        itens: prev.itens.map((it, i) => (i === index ? { ...it, qtdRecebida: novaQtd } : it)),
       };
     });
   };
@@ -1124,7 +1063,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 [
                   ['ativos', 'Em Estoque'],
                   ['esgotados', 'Apenas Esgotados'],
-                  ['todos', 'Ver Todos']
+                  ['todos', 'Ver Todos'],
                 ] as const
               ).map(([valor, label]) => (
                 <button
@@ -1151,8 +1090,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               {produtosFiltrados.map((prod) => {
                 const isCritico = prod.quantidade <= prod.minimo;
                 const isZerado = prod.quantidade === 0;
-                const volTinta =
-                  prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
+                const volTinta = prod.volumeFrascoMl || detectarVolumeMlPeloNome(prod.nome);
                 const mlTinta = isZerado
                   ? 0
                   : prod.mlRestante !== undefined
@@ -1364,7 +1302,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
         </div>
       )}
 
-      {/* ABA UNIFICADA: ADICIONAR OU EDITAR PRODUTO */}
+      {/* ABA ADICIONAR OU EDITAR PRODUTO */}
       {abaAtiva === 'novo' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 animate-in slide-in-from-right-4 max-w-3xl mx-auto">
           <div className="mb-6 border-b pb-4 flex items-center justify-between gap-3 flex-wrap">
@@ -1439,7 +1377,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => comprimirFotoProduto(e, setNovaFoto)}
+                  onChange={aoSelecionarFotoProduto}
                   className="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                 />
                 {novaFoto && (
@@ -1491,7 +1429,6 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               </div>
             </div>
 
-            {/* CALCULADORA DE CUSTO DO PACOTE -> CUSTO UNITÁRIO */}
             <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-4 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1541,7 +1478,6 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               </p>
             </div>
 
-            {/* CONFIGURAÇÃO DE VOLUME EM ML PARA TINTAS */}
             {novaCategoria === 'Tintas' && (
               <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1728,7 +1664,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                         onClick={() => {
                           setPedidoConferencia({
                             ...pedido,
-                            itens: pedido.itens.map((it) => ({ ...it }))
+                            itens: pedido.itens.map((it) => ({ ...it })),
                           });
                           setRecriarPendentesFaltantes(true);
                         }}
@@ -1752,16 +1688,16 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
             <div>
               <h3 className="text-lg font-bold text-gray-800">Acesso Restrito (Admin)</h3>
               <p className="text-xs text-gray-500 mt-1">
-                Apenas administradores podem alterar o catálogo.
+                Digite o PIN administrativo para alterar o catálogo.
               </p>
             </div>
             <input
               type="password"
-              maxLength={4}
+              maxLength={6}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && validarPinAdmin()}
-              placeholder="PIN (Teste: 1234)"
+              placeholder="••••"
               className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-center tracking-widest font-bold text-xl outline-none focus:ring-2 focus:ring-blue-500"
               autoFocus
             />
@@ -1790,9 +1726,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
             <div className="bg-red-50 p-4 border-b border-red-100 flex justify-between items-center">
               <div>
                 <h3 className="font-bold text-red-900 text-lg">Nova Lista de Compras</h3>
-                <p className="text-xs text-red-700">
-                  Ajuste quantidades ou adicione itens extras
-                </p>
+                <p className="text-xs text-red-700">Ajuste quantidades ou adicione itens extras</p>
               </div>
               <button
                 onClick={() => setModalListaCompras(false)}
@@ -1823,7 +1757,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                         onClick={() =>
                           setQuantidadesCompra((prev) => ({
                             ...prev,
-                            [item.id]: Math.max(0, qtdComprar - 1)
+                            [item.id]: Math.max(0, qtdComprar - 1),
                           }))
                         }
                         className="w-7 h-7 rounded bg-white text-green-800 font-bold"
@@ -1837,7 +1771,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                         onChange={(e) =>
                           setQuantidadesCompra((prev) => ({
                             ...prev,
-                            [item.id]: Math.max(0, Number(e.target.value))
+                            [item.id]: Math.max(0, Number(e.target.value)),
                           }))
                         }
                         className="w-12 text-center font-bold text-green-700 text-sm bg-transparent outline-none"
@@ -1846,7 +1780,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                         onClick={() =>
                           setQuantidadesCompra((prev) => ({
                             ...prev,
-                            [item.id]: qtdComprar + 1
+                            [item.id]: qtdComprar + 1,
                           }))
                         }
                         className="w-7 h-7 rounded bg-white text-green-800 font-bold"
@@ -1941,7 +1875,10 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                       <p className="font-semibold text-sm text-gray-800">{prod.nome}</p>
                       <button
                         onClick={() =>
-                          setQuantidadesCompra((prev) => ({ ...prev, [prod.id]: 1 }))
+                          setQuantidadesCompra((prev) => ({
+                            ...prev,
+                            [prod.id]: (prev[prod.id] || 0) + 1,
+                          }))
                         }
                         className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
                       >
@@ -2054,6 +1991,18 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                   </div>
                 );
               })}
+
+              {pedidoConferencia.itens.some((i) => i.qtdRecebida < i.qtdSolicitada) && (
+                <label className="flex items-center gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-semibold text-amber-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={recriarPendentesFaltantes}
+                    onChange={(e) => setRecriarPendentesFaltantes(e.target.checked)}
+                    className="w-4 h-4 accent-amber-600 rounded"
+                  />
+                  <span>Criar automaticamente pedido residual com os itens faltantes</span>
+                </label>
+              )}
             </div>
             <div className="p-4 border-t border-gray-100 bg-white flex gap-3">
               <button
@@ -2120,7 +2069,7 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
                       onChange={(e) =>
                         setNovoKitItens((prev) => ({
                           ...prev,
-                          [prod.id]: Number(e.target.value)
+                          [prod.id]: Number(e.target.value),
                         }))
                       }
                       className="w-16 p-1.5 text-center font-bold bg-white border border-gray-300 rounded-lg text-sm"
@@ -2193,13 +2142,15 @@ export default function Estoque({ produtos, setProdutos }: EstoqueProps) {
               />
             ) : (
               <div className="space-y-2">
-                <input
-                  type="password"
-                  value={pinAdminKit}
-                  onChange={(e) => setPinAdminKit(e.target.value)}
-                  placeholder="PIN Admin (1234)"
-                  className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm"
-                />
+                {!isAdminRole && (
+                  <input
+                    type="password"
+                    value={pinAdminKit}
+                    onChange={(e) => setPinAdminKit(e.target.value)}
+                    placeholder="PIN Admin"
+                    className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm"
+                  />
+                )}
                 <input
                   type="text"
                   value={motivoAvulso}

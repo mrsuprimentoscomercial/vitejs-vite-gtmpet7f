@@ -1,5 +1,5 @@
-import FormOrcamentoPublico from './FormOrcamentoPublico';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import FormOrcamentoPublico from './FormOrcamentoPublico';
 import { supabase } from './supabaseClient';
 import { useNotificacao } from './Notificacao';
 import Login from './Login';
@@ -17,35 +17,21 @@ import {
   obterTemaCor,
   type PerfilUsuario,
 } from './configUsuario';
+import {
+  calcularBaixaTinta,
+  mapClienteRow,
+  mapProdutoRow,
+} from './utilsCompartilhados';
 import type { ClientePerfil, Produto, SessaoHistorico } from './types';
 
 type Aba = 'dashboard' | 'clientes' | 'sessao' | 'estoque' | 'financas' | 'orcamento';
-
 type ClienteComUser = ClientePerfil & { userId?: string };
 type ProdutoComUser = Produto & { userId?: string };
-
-type ClienteFoco = {
-  nome: string;
-  estudio?: string;
-  descricao?: string;
-};
-
-type RascunhoAgendamento = {
-  cliente: string;
-  telefone: string;
-  titulo: string;
-  estudio: string;
-};
-
-type RegistroLeituraVersao = {
-  primeiroAcesso: number;
-  confirmado: boolean;
-};
+type ClienteFoco = { nome: string; estudio?: string; descricao?: string };
+type RascunhoAgendamento = { cliente: string; telefone: string; titulo: string; estudio: string };
+type RegistroLeituraVersao = { primeiroAcesso: number; confirmado: boolean };
 
 const JANELA_AVISO_TRES_DIAS_MS = 3 * 24 * 60 * 60 * 1000;
-
-const FOTO_PRODUTO_PADRAO =
-  'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&q=80&w=400&h=400&dpr=2';
 
 const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: string }) => {
   const props = {
@@ -151,123 +137,6 @@ const Icone = ({ tipo, className = 'w-5 h-5' }: { tipo: string; className?: stri
   }
 };
 
-const detectarVolumeMlPeloNome = (nome: string): number => {
-  const m = (nome || '').match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
-  if (m) {
-    const val = parseFloat(m[1].replace(',', '.'));
-    if (val > 0) return val;
-  }
-  return 30;
-};
-
-const calcularBaixaTinta = (prod: Produto, mlGasto: number) => {
-  const volume =
-    prod.volumeFrascoMl && prod.volumeFrascoMl > 0
-      ? prod.volumeFrascoMl
-      : detectarVolumeMlPeloNome(prod.nome);
-
-  if (prod.quantidade <= 0) {
-    return { novaQtd: 0, novoMlRestante: 0, volume };
-  }
-
-  const mlAbertoAtual =
-    prod.mlRestante !== undefined && prod.mlRestante > 0
-      ? Math.min(prod.mlRestante, volume)
-      : volume;
-
-  const totalMlAntes = (prod.quantidade - 1) * volume + mlAbertoAtual;
-  const totalMlDepois = Math.max(0, Number((totalMlAntes - mlGasto).toFixed(2)));
-
-  if (totalMlDepois <= 0) {
-    return { novaQtd: 0, novoMlRestante: 0, volume };
-  }
-
-  const novaQtd = Math.ceil(totalMlDepois / volume);
-  const resto = Number((totalMlDepois % volume).toFixed(2));
-  const novoMlRestante = resto === 0 ? volume : resto;
-
-  return { novaQtd, novoMlRestante, volume };
-};
-
-const mapProduto = (p: any): ProdutoComUser => {
-  const ehTinta = (p.categoria || '') === 'Tintas';
-  const volumeFrascoMl = ehTinta
-    ? Number(p.volume_frasco_ml) > 0
-      ? Number(p.volume_frasco_ml)
-      : detectarVolumeMlPeloNome(p.nome)
-    : undefined;
-  const mlRestante = ehTinta
-    ? p.ml_restante !== null && p.ml_restante !== undefined
-      ? Number(p.ml_restante)
-      : (p.quantidade ?? 0) > 0
-      ? volumeFrascoMl
-      : 0
-    : undefined;
-
-  return {
-    id: p.id,
-    userId: p.user_id,
-    nome: p.nome,
-    marca: p.marca || '',
-    categoria: p.categoria || 'Diversos',
-    quantidade: p.quantidade ?? 0,
-    minimo: p.minimo ?? 0,
-    medida: p.medida || 'unidades',
-    custoUnitario: Number(p.custo_unitario) || 0,
-    foto: p.foto || FOTO_PRODUTO_PADRAO,
-    lote: p.lote || '-',
-    validade: p.validade || '-',
-    volumeFrascoMl,
-    mlRestante,
-  };
-};
-
-const mapSessao = (s: any): SessaoHistorico => ({
-  id: s.id,
-  data: s.data,
-  estudio: s.estudio,
-  descricao: s.descricao,
-  regiao: s.regiao,
-  duracaoHoras: Number(s.duracao_horas) || 0,
-  valorTotal: Number(s.valor_total) || 0,
-  valorSinal: Number(s.valor_sinal) || 0,
-  valorRestante: Number(s.valor_restante) || 0,
-  custoMateriais: Number(s.custo_materiais) || 0,
-  lucroLiquido: Number(s.lucro_liquido) || 0,
-  foto: s.foto || '',
-  materiais: s.materiais || '',
-});
-
-const mapCliente = (c: any): ClienteComUser => ({
-  id: c.id,
-  userId: c.user_id,
-  nome: c.nome,
-  cpf: c.cpf || '-',
-  rg: c.rg || '',
-  nascimento: c.nascimento || '-',
-  sexo: c.sexo || '',
-  tipoSanguineo: c.tipo_sanguineo || 'Não informado',
-  comoConheceu: c.como_conheceu || '',
-  instagram: c.instagram || '',
-  telefone: c.telefone || '',
-  email: c.email || '',
-  cep: c.cep || '',
-  endereco: c.endereco || '',
-  bairro: c.bairro || '',
-  cidade: c.cidade || 'Curitiba/PR',
-  servico: c.servico || 'Tatuagem',
-  regiaoCorpo: c.regiao_corpo || '',
-  descricaoProcedimento: c.descricao_procedimento || '',
-  status: c.status || 'Orçamento Aberto',
-  tipo: c.tipo || 'novo',
-  orcamentoPendente: c.orcamento_pendente || undefined,
-  alertasSaude: c.alertas_saude || [],
-  respostasResumo: c.respostas_resumo || [],
-  assinaturaTipo: c.assinatura_tipo || 'Pendente de preenchimento',
-  assinaturaImg: c.assinatura_img || undefined,
-  sessoes: (c.sessoes || []).map(mapSessao),
-});
-
 const gerarIniciaisConta = (nome: string, siglaSalva?: string) => {
   const limpa = (siglaSalva || '').trim().toUpperCase().slice(0, 2);
   if (limpa) return limpa;
@@ -292,7 +161,6 @@ export default function App() {
   const [produtos, setProdutos] = useState<ProdutoComUser[]>([]);
   const [clientes, setClientes] = useState<ClienteComUser[]>([]);
 
-  // Perfil completo do usuário logado + lista global (quando Admin)
   const [perfilUsuario, setPerfilUsuario] = useState<PerfilUsuario>({
     id: '',
     email: '',
@@ -301,12 +169,10 @@ export default function App() {
   const [todosPerfis, setTodosPerfis] = useState<PerfilUsuario[]>([]);
   const [usuarioFiltroId, setUsuarioFiltroId] = useState<string>('todos');
 
-  // Estados do Modal de Novidades / Informativos
   const [modalNovidadesAberto, setModalNovidadesAberto] = useState(false);
   const [versaoJaConfirmada, setVersaoJaConfirmada] = useState(false);
   const [temNovidadePendente, setTemNovidadePendente] = useState(false);
 
-  // Estados do Menu da Conta e Modal de Configurações
   const [menuContaAberto, setMenuContaAberto] = useState(false);
   const [modalConfigAberto, setModalConfigAberto] = useState(false);
   const [abaModalConfig, setAbaModalConfig] = useState<AbaModalConfig>('perfil');
@@ -318,9 +184,7 @@ export default function App() {
   const isAdmin = perfilUsuario.role === 'admin';
 
   const nomeExibicaoTopo =
-    perfilUsuario.nomeExibicao ||
-    sessaoAuth?.user?.user_metadata?.nome ||
-    'BaiersArt Studio';
+    perfilUsuario.nomeExibicao || sessaoAuth?.user?.user_metadata?.nome || 'BaiersArt Studio';
 
   const siglaAvatar = gerarIniciaisConta(
     nomeExibicaoTopo,
@@ -351,7 +215,6 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Fecha o menu da conta ao clicar fora
   useEffect(() => {
     if (!menuContaAberto) return;
     const aoClicarFora = (e: MouseEvent) => {
@@ -363,32 +226,22 @@ export default function App() {
     return () => document.removeEventListener('mousedown', aoClicarFora);
   }, [menuContaAberto]);
 
-  // Verifica aviso de Novidades (3 dias + confirmação)
   useEffect(() => {
     if (!userId) return;
-
     const chaveStorage = `baiersart_novidades_${userId}_${VERSAO_ATUAL_SISTEMA}`;
     const chaveSessaoAdiado = `baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`;
 
-    let registro: RegistroLeituraVersao = {
-      primeiroAcesso: Date.now(),
-      confirmado: false,
-    };
-
+    let registro: RegistroLeituraVersao = { primeiroAcesso: Date.now(), confirmado: false };
     try {
       const salvo = localStorage.getItem(chaveStorage);
-      if (salvo) {
-        registro = JSON.parse(salvo);
-      } else {
-        localStorage.setItem(chaveStorage, JSON.stringify(registro));
-      }
+      if (salvo) registro = JSON.parse(salvo);
+      else localStorage.setItem(chaveStorage, JSON.stringify(registro));
     } catch {
-      // Ignora erro de storage
+      // Storage indisponível
     }
 
-    const dentroDosTresDias =
-      Date.now() - registro.primeiroAcesso <= JANELA_AVISO_TRES_DIAS_MS;
-    const pendente = dentroDosTresDias && !registro.confirmado;
+    const pendente =
+      Date.now() - registro.primeiroAcesso <= JANELA_AVISO_TRES_DIAS_MS && !registro.confirmado;
     const adiadoNestaSessao = sessionStorage.getItem(chaveSessaoAdiado) === '1';
 
     setVersaoJaConfirmada(registro.confirmado);
@@ -402,18 +255,12 @@ export default function App() {
   const confirmarLeituraNovidades = () => {
     if (userId) {
       const chaveStorage = `baiersart_novidades_${userId}_${VERSAO_ATUAL_SISTEMA}`;
-      let primeiroAcesso = Date.now();
       try {
         const salvo = localStorage.getItem(chaveStorage);
-        if (salvo) {
-          primeiroAcesso = JSON.parse(salvo).primeiroAcesso || primeiroAcesso;
-        }
-        localStorage.setItem(
-          chaveStorage,
-          JSON.stringify({ primeiroAcesso, confirmado: true })
-        );
+        const primeiroAcesso = salvo ? JSON.parse(salvo).primeiroAcesso || Date.now() : Date.now();
+        localStorage.setItem(chaveStorage, JSON.stringify({ primeiroAcesso, confirmado: true }));
       } catch {
-        // Ignora erro de storage
+        // Storage indisponível
       }
     }
     setVersaoJaConfirmada(true);
@@ -424,8 +271,7 @@ export default function App() {
 
   const adiarLeituraNovidades = () => {
     if (userId) {
-      const chaveSessaoAdiado = `baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`;
-      sessionStorage.setItem(chaveSessaoAdiado, '1');
+      sessionStorage.setItem(`baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`, '1');
     }
     setModalNovidadesAberto(false);
   };
@@ -458,11 +304,10 @@ export default function App() {
     });
   };
 
-  // Carrega perfil, produtos e clientes do usuário (ou de todos se Admin)
   useEffect(() => {
     if (!userId) return;
-
     let ativo = true;
+
     const carregarTudo = async () => {
       setCarregando(true);
       try {
@@ -487,11 +332,8 @@ export default function App() {
             };
 
         setPerfilUsuario(meuPerfil);
-        if (meuPerfil.role === 'admin') {
-          setTodosPerfis(listaPerfis);
-        }
+        if (meuPerfil.role === 'admin') setTodosPerfis(listaPerfis);
 
-        // Primeiro acesso de usuário comum sem perfil configurado -> abre Onboarding
         if (!meuPerfil.perfilConfigurado && meuPerfil.role !== 'admin') {
           setOnboardingObrigatorio(true);
           setAbaModalConfig('perfil');
@@ -500,8 +342,8 @@ export default function App() {
           setOnboardingObrigatorio(false);
         }
 
-        if (!prodRes.error && prodRes.data) setProdutos(prodRes.data.map(mapProduto));
-        if (!cliRes.error && cliRes.data) setClientes(cliRes.data.map(mapCliente));
+        if (!prodRes.error && prodRes.data) setProdutos(prodRes.data.map(mapProdutoRow));
+        if (!cliRes.error && cliRes.data) setClientes(cliRes.data.map(mapClienteRow));
       } catch (err) {
         console.error('Erro ao conectar com o Supabase:', err);
       } finally {
@@ -517,6 +359,7 @@ export default function App() {
 
   useEffect(() => {
     if (!userId) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const atualizarClientes = async () => {
       const { data, error } = await supabase
@@ -524,62 +367,60 @@ export default function App() {
         .select('*, sessoes(*)')
         .order('id', { ascending: false });
 
-      if (!error && data) {
-        setClientes(data.map(mapCliente));
-      }
+      if (!error && data) setClientes(data.map(mapClienteRow));
+    };
+
+    const agendarAtualizacao = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(atualizarClientes, 350);
     };
 
     const canal = supabase
       .channel('clientes-tempo-real')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'clientes' },
-        (payload) => {
-          atualizarClientes();
-          if (payload.eventType === 'INSERT') {
-            const nomeNovo = (payload.new as { nome?: string })?.nome;
-            avisoRef.current(
-              nomeNovo
-                ? `Novo cadastro recebido: ${nomeNovo}`
-                : 'Novo orçamento ou cadastro recebido!',
-              'sucesso'
-            );
-          }
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, (payload) => {
+        agendarAtualizacao();
+        if (payload.eventType === 'INSERT') {
+          const nomeNovo = (payload.new as { nome?: string })?.nome;
+          avisoRef.current(
+            nomeNovo ? `Novo cadastro recebido: ${nomeNovo}` : 'Novo orçamento ou cadastro recebido!',
+            'sucesso'
+          );
         }
-      )
+      })
       .subscribe();
 
     const aoVoltarAba = () => {
-      if (document.visibilityState === 'visible') {
-        atualizarClientes();
-      }
+      if (document.visibilityState === 'visible') agendarAtualizacao();
     };
-
     document.addEventListener('visibilitychange', aoVoltarAba);
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       document.removeEventListener('visibilitychange', aoVoltarAba);
       supabase.removeChannel(canal);
     };
   }, [userId]);
 
-  // Dados filtrados quando o Admin seleciona um tatuador específico no topo
-  const clientesVisiveis = useMemo(() => {
-    if (!isAdmin || usuarioFiltroId === 'todos') return clientes;
-    return clientes.filter((c) => c.userId === usuarioFiltroId);
-  }, [clientes, isAdmin, usuarioFiltroId]);
+  const clientesVisiveis = useMemo(
+    () =>
+      !isAdmin || usuarioFiltroId === 'todos'
+        ? clientes
+        : clientes.filter((c) => c.userId === usuarioFiltroId),
+    [clientes, isAdmin, usuarioFiltroId]
+  );
 
-  const produtosVisiveis = useMemo(() => {
-    if (!isAdmin || usuarioFiltroId === 'todos') return produtos;
-    return produtos.filter((p) => p.userId === usuarioFiltroId);
-  }, [produtos, isAdmin, usuarioFiltroId]);
+  const produtosVisiveis = useMemo(
+    () =>
+      !isAdmin || usuarioFiltroId === 'todos'
+        ? produtos
+        : produtos.filter((p) => p.userId === usuarioFiltroId),
+    [produtos, isAdmin, usuarioFiltroId]
+  );
 
   const mapaPerfis = useMemo(() => {
     const mapa: Record<string, PerfilUsuario> = {};
     if (perfilUsuario.id) mapa[perfilUsuario.id] = perfilUsuario;
-    for (const u of todosPerfis) {
-      mapa[u.id] = u;
-    }
+    for (const u of todosPerfis) mapa[u.id] = u;
     return mapa;
   }, [perfilUsuario, todosPerfis]);
 
@@ -594,7 +435,7 @@ export default function App() {
     novaSessao: SessaoHistorico,
     materiaisGastos: { [produtoId: number]: number }
   ) => {
-    const { data: sessaoSalva } = await supabase
+    const { data: sessaoSalva, error: erroSessao } = await supabase
       .from('sessoes')
       .insert({
         user_id: userId,
@@ -614,6 +455,11 @@ export default function App() {
       })
       .select()
       .single();
+
+    if (erroSessao) {
+      aviso(`Erro ao salvar sessão: ${erroSessao.message}`, 'erro');
+      return;
+    }
 
     const sessaoFinal = sessaoSalva ? { ...novaSessao, id: sessaoSalva.id } : novaSessao;
     const clienteAtual = clientes.find((c) => c.id === clienteId);
@@ -767,8 +613,7 @@ export default function App() {
         aviso(`Erro ao salvar no banco: ${error.message}`, 'erro');
         return;
       }
-
-      setClientes((prev) => [mapCliente({ ...data, sessoes: [] }), ...prev]);
+      setClientes((prev) => [mapClienteRow({ ...data, sessoes: [] }), ...prev]);
     }
 
     if (dados.aprovadoComSinal) {
@@ -799,9 +644,7 @@ export default function App() {
     setAbaAtiva('clientes');
   };
 
-  const limparRascunhoAgendamento = useCallback(() => {
-    setRascunhoAgendamento(null);
-  }, []);
+  const limparRascunhoAgendamento = useCallback(() => setRascunhoAgendamento(null), []);
 
   if (new URLSearchParams(window.location.search).has('orcamento')) {
     return <FormOrcamentoPublico />;
@@ -815,9 +658,7 @@ export default function App() {
     );
   }
 
-  if (!sessaoAuth) {
-    return <Login />;
-  }
+  if (!sessaoAuth) return <Login />;
 
   const titulosAbaDinamico: Record<Aba, string> = {
     dashboard: nomeExibicaoTopo,
@@ -838,7 +679,6 @@ export default function App() {
       <header className="bg-white/95 backdrop-blur-md border-b border-gray-200 sticky top-0 z-20 shadow-sm">
         <div className="max-w-5xl mx-auto w-full px-4 md:px-6 py-4 flex justify-between items-center gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            {/* AVATAR INTERATIVO COM MENU DA CONTA & CONFIGURAÇÕES */}
             <div className="relative shrink-0" ref={menuContaRef}>
               <button
                 type="button"
@@ -867,9 +707,7 @@ export default function App() {
                         {siglaAvatar}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-gray-900 text-sm truncate">
-                          {nomeExibicaoTopo}
-                        </p>
+                        <p className="font-bold text-gray-900 text-sm truncate">{nomeExibicaoTopo}</p>
                         {emailUsuario && (
                           <p className="text-xs text-gray-500 truncate">{emailUsuario}</p>
                         )}
@@ -885,7 +723,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* RESUMO DOS ESTÚDIOS CONFIGURADOS */}
                     <div className="flex items-center gap-1.5 flex-wrap pt-1">
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${temaEstudio1.badge}`}
@@ -903,55 +740,28 @@ export default function App() {
                   </div>
 
                   <div className="p-2 space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => abrirModalConfig('perfil')}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-                    >
-                      <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <Icone tipo="config" className="w-4 h-4" />
-                      </span>
-                      <div>
-                        <p className="font-semibold text-gray-800 leading-tight">
-                          Configurações & Estúdios
-                        </p>
-                        <p className="text-[11px] text-gray-500">
-                          Nome, sigla, cores e porcentagens
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => abrirModalConfig('senha')}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-                    >
-                      <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                        <Icone tipo="chave" className="w-4 h-4" />
-                      </span>
-                      <div>
-                        <p className="font-semibold text-gray-800 leading-tight">Alterar senha</p>
-                        <p className="text-[11px] text-gray-500">Atualizar senha de acesso</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => abrirModalConfig('sugestao')}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-                    >
-                      <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                        <Icone tipo="mensagem" className="w-4 h-4" />
-                      </span>
-                      <div>
-                        <p className="font-semibold text-gray-800 leading-tight">
-                          Sugerir melhoria
-                        </p>
-                        <p className="text-[11px] text-gray-500">
-                          Pedir ajustes ou novas funções
-                        </p>
-                      </div>
-                    </button>
+                    {(
+                      [
+                        ['perfil', 'config', 'bg-blue-50 text-blue-600', 'Configurações & Estúdios', 'Nome, sigla, cores e porcentagens'],
+                        ['senha', 'chave', 'bg-indigo-50 text-indigo-600', 'Alterar senha', 'Atualizar senha de acesso'],
+                        ['sugestao', 'mensagem', 'bg-emerald-50 text-emerald-600', 'Sugerir melhoria', 'Pedir ajustes ou novas funções'],
+                      ] as const
+                    ).map(([aba, icone, corBg, titulo, sub]) => (
+                      <button
+                        key={aba}
+                        type="button"
+                        onClick={() => abrirModalConfig(aba)}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+                      >
+                        <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${corBg}`}>
+                          <Icone tipo={icone} className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-gray-800 leading-tight">{titulo}</p>
+                          <p className="text-[11px] text-gray-500">{sub}</p>
+                        </div>
+                      </button>
+                    ))}
 
                     {isAdmin && (
                       <button
@@ -963,12 +773,8 @@ export default function App() {
                           <Icone tipo="escudo" className="w-4 h-4" />
                         </span>
                         <div>
-                          <p className="font-bold text-amber-900 leading-tight">
-                            Painel Admin Master
-                          </p>
-                          <p className="text-[11px] text-amber-700">
-                            Usuários cadastrados e solicitações
-                          </p>
+                          <p className="font-bold text-amber-900 leading-tight">Painel Admin Master</p>
+                          <p className="text-[11px] text-amber-700">Usuários cadastrados e solicitações</p>
                         </div>
                       </button>
                     )}
@@ -995,7 +801,7 @@ export default function App() {
                 {titulosAbaDinamico[abaAtiva]}
               </h1>
               <span className="text-[10px] font-bold text-green-600 flex items-center gap-1.5 mt-1">
-                <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
+                <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
                 <span
                   className={`px-1.5 py-0.5 rounded text-[9px] uppercase ${
                     isAdmin ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'
@@ -1008,7 +814,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* FILTRO DE USUÁRIOS EXCLUSIVO DO ADMIN */}
             {isAdmin && todosPerfis.length > 1 && (
               <select
                 value={usuarioFiltroId}
@@ -1050,7 +855,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* BARRA DE FILTRO ADMIN NO CELULAR */}
         {isAdmin && todosPerfis.length > 1 && (
           <div className="sm:hidden px-4 pb-2.5">
             <select
@@ -1072,7 +876,7 @@ export default function App() {
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 pt-4 pb-36 md:px-6 md:pt-6 md:pb-40">
         {carregando ? (
           <div className="flex flex-col items-center justify-center py-20 text-gray-400 space-y-3">
-            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
             <p className="text-sm font-medium">Sincronizando com a nuvem...</p>
           </div>
         ) : (
@@ -1101,6 +905,7 @@ export default function App() {
               <Clientes
                 clientes={clientesVisiveis}
                 setClientes={setClientes as any}
+                userId={userId}
                 clienteInicialNome={clienteFoco?.nome}
                 onLimparFoco={() => setClienteFoco(null)}
                 onVoltarOrigem={
@@ -1130,7 +935,12 @@ export default function App() {
             )}
 
             {abaAtiva === 'estoque' && (
-              <Estoque produtos={produtosVisiveis} setProdutos={setProdutos as any} />
+              <Estoque
+                produtos={produtosVisiveis}
+                setProdutos={setProdutos as any}
+                userId={userId}
+                isAdminRole={isAdmin}
+              />
             )}
 
             {abaAtiva === 'financas' && (
@@ -1155,7 +965,6 @@ export default function App() {
         )}
       </main>
 
-      {/* MODAL DE CONFIGURAÇÕES, ONBOARDING, SUGESTÕES E ADMIN */}
       <ModalConfiguracoes
         aberto={modalConfigAberto}
         abaInicial={abaModalConfig}
@@ -1163,9 +972,7 @@ export default function App() {
         perfil={perfilUsuario}
         onAtualizarPerfil={aoAtualizarPerfil}
         onFechar={() => {
-          if (!onboardingObrigatorio) {
-            setModalConfigAberto(false);
-          }
+          if (!onboardingObrigatorio) setModalConfigAberto(false);
         }}
       />
 
@@ -1197,23 +1004,15 @@ export default function App() {
             <span className="flex items-center justify-center w-14 h-14 bg-gray-900 text-white rounded-full shadow-lg ring-4 ring-white group-hover:bg-black group-hover:scale-105 group-active:scale-95 transition-all">
               <Icone tipo="mais" className="w-6 h-6" />
             </span>
-            <span className="text-xs font-bold text-gray-800 mt-1">
-              Sessão
-            </span>
+            <span className="text-xs font-bold text-gray-800 mt-1">Sessão</span>
           </button>
 
-          <button
-            onClick={() => navegarPara('estoque', false)}
-            className={classeBotaoNav('estoque')}
-          >
+          <button onClick={() => navegarPara('estoque', false)} className={classeBotaoNav('estoque')}>
             <Icone tipo="estoque" />
             <span className="text-xs">Estoque</span>
           </button>
 
-          <button
-            onClick={() => navegarPara('financas', false)}
-            className={classeBotaoNav('financas')}
-          >
+          <button onClick={() => navegarPara('financas', false)} className={classeBotaoNav('financas')}>
             <Icone tipo="financas" />
             <span className="text-xs">Finanças</span>
           </button>

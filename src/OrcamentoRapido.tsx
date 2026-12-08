@@ -5,30 +5,13 @@ import {
   obterTemaCor,
   type PerfilUsuario,
 } from './configUsuario';
+import { comprimirImagem } from './utilsCompartilhados';
 
 interface OrcamentoProps {
   perfilUsuario?: PerfilUsuario;
   onSalvarLead?: (dados: any) => void | Promise<void>;
   onVoltar?: () => void;
 }
-
-const comprimirImagemRef = (file: File, aoCarregar: (base64: string) => void) => {
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const max = 800;
-      const scale = Math.min(max / img.width, max / img.height, 1);
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-      aoCarregar(canvas.toDataURL('image/jpeg', 0.8));
-    };
-    img.src = ev.target?.result as string;
-  };
-  reader.readAsDataURL(file);
-};
 
 const limparCampoDecimal = (val: string) => {
   let limpo = val.replace(/[^0-9.,]/g, '');
@@ -66,7 +49,6 @@ export default function OrcamentoRapido({
   const temaEst2 = obterTemaCor(perfil.estudio2Cor);
   const pctSinal = perfil.sinalPorcentagem ?? 30;
 
-  // Dados do Lead
   const [nome, setNome] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [instagram, setInstagram] = useState('');
@@ -74,7 +56,6 @@ export default function OrcamentoRapido({
   const [descricao, setDescricao] = useState('');
   const [fotoRef, setFotoRef] = useState<string | null>(null);
 
-  // Precificação
   const [tipoCobranca, setTipoCobranca] = useState<'hora' | 'fixo'>('fixo');
   const [horasEstInput, setHorasEstInput] = useState('2');
   const [valorHoraInput, setValorHoraInput] = useState('200');
@@ -96,14 +77,24 @@ export default function OrcamentoRapido({
   const valorTotal = tipoCobranca === 'hora' ? horasEst * valorHora : valorFixo;
   const valorSinal = temSinal ? valorTotal * (pctSinal / 100) : 0;
 
-  const lerArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const lerArquivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) comprimirImagemRef(file, setFotoRef);
+    if (!file) return;
+    try {
+      setFotoRef(await comprimirImagem(file, 800, 0.8));
+    } catch {
+      aviso('Não foi possível processar a imagem selecionada.', 'erro');
+    }
   };
 
   const salvarComoLead = async (aprovadoParaAgenda: boolean) => {
     if (!nome.trim() || !whatsapp.trim()) {
-      aviso('Por favor, preencha o Nome e o WhatsApp para poder salvar.', 'aviso');
+      aviso('Preencha o Nome e o WhatsApp para poder salvar.', 'aviso');
+      return;
+    }
+
+    if (aprovadoParaAgenda && valorTotal <= 0) {
+      aviso('Informe um valor maior que zero antes de aprovar e agendar.', 'aviso');
       return;
     }
 
@@ -112,24 +103,24 @@ export default function OrcamentoRapido({
     const nomeEstudioEscolhido =
       estudioSlot === 1 ? perfil.estudio1Nome : perfil.estudio2Nome;
 
-    if (onSalvarLead) {
-      setSalvando(true);
-      try {
-        await onSalvarLead({
-          nome: nome.trim(),
-          whatsapp: whatsapp.trim(),
-          instagram: instagramFinal,
-          semInstagram,
-          valor: valorTotal,
-          estudio: nomeEstudioEscolhido,
-          descricao: descricao.trim() || 'Flash / Tattoo',
-          fotoRef,
-          aprovadoComSinal: aprovadoParaAgenda,
-          comSinal: temSinal,
-        });
-      } finally {
-        setSalvando(false);
-      }
+    if (!onSalvarLead) return;
+
+    setSalvando(true);
+    try {
+      await onSalvarLead({
+        nome: nome.trim(),
+        whatsapp: whatsapp.trim(),
+        instagram: instagramFinal,
+        semInstagram,
+        valor: valorTotal,
+        estudio: nomeEstudioEscolhido,
+        descricao: descricao.trim() || 'Flash / Tattoo',
+        fotoRef,
+        aprovadoComSinal: aprovadoParaAgenda,
+        comSinal: temSinal,
+      });
+    } finally {
+      setSalvando(false);
     }
   };
 
@@ -155,7 +146,6 @@ export default function OrcamentoRapido({
       </div>
 
       <div className="space-y-6">
-        {/* PASSO 1: BRIEFING */}
         <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
           <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wider mb-4 flex items-center gap-2">
             <span className="bg-blue-600 text-white w-5 h-5 rounded-full flex items-center justify-center text-xs">
@@ -260,7 +250,6 @@ export default function OrcamentoRapido({
           </div>
         </div>
 
-        {/* PASSO 2: CALCULADORA */}
         <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
           <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wider mb-4 flex items-center gap-2">
             <span className="bg-blue-600 text-white w-5 h-5 rounded-full flex items-center justify-center text-xs">
@@ -349,13 +338,13 @@ export default function OrcamentoRapido({
                 className="w-full p-3 bg-white text-xl font-bold border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
               />
               <p className="text-[11px] text-gray-500">
-                Valor base configurado em <strong>R$ 250,00</strong> (Flash de até 50 min). Digite livremente para alterar.
+                Valor base configurado em <strong>R$ 250,00</strong> (Flash de até 50 min). Digite
+                livremente para alterar.
               </p>
             </div>
           )}
         </div>
 
-        {/* PASSO 3: CHECKOUT COM INTERRUPTOR SINAL ON/OFF */}
         <div className="border border-green-200 rounded-xl p-5 bg-white shadow-md relative overflow-hidden">
           <div className="absolute top-0 right-0 bg-green-100 text-green-800 text-xs font-bold px-3 py-1 rounded-bl-xl border-b border-l border-green-200">
             Resumo Final
@@ -365,12 +354,9 @@ export default function OrcamentoRapido({
             <p className="text-gray-500 text-sm font-semibold mb-1">Valor do Procedimento</p>
             <p className="text-4xl font-black text-gray-800">R$ {valorTotal.toFixed(2)}</p>
 
-            {/* INTERRUPTOR RÁPIDO SINAL ON/OFF */}
             <div
               className={`mt-4 p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
-                temSinal
-                  ? 'bg-amber-50/80 border-amber-200'
-                  : 'bg-gray-50 border-gray-200'
+                temSinal ? 'bg-amber-50/80 border-amber-200' : 'bg-gray-50 border-gray-200'
               }`}
             >
               <div>

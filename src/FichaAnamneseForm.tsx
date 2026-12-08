@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { jsPDF } from 'jspdf';
+import { useNotificacao } from './Notificacao';
+import { ModalDocumentoFicha, TERMOS_TEXTO, type DadosDocumento } from './DocumentoFicha';
 import type { DadosFichaImportada } from './importarFichaPdf';
 
 interface FichaProps {
@@ -11,7 +12,6 @@ interface FichaProps {
   onCancelar?: () => void;
 }
 
-// Sempre que remover ou adicionar uma pergunta aqui, o importador de PDF acompanha automaticamente
 export const PERGUNTAS_SAUDE = [
   { id: 1, texto: 'É portador de Diabetes? Fez hemograma a menos de um ano?' },
   { id: 2, texto: 'Faz uso de medicamentos ou cirurgia a menos de 6 meses?' },
@@ -22,7 +22,7 @@ export const PERGUNTAS_SAUDE = [
   { id: 7, texto: 'Fez hemograma completo há menos de um ano?' },
   { id: 8, texto: 'Já teve cicatrização por quelóide?' },
   { id: 11, texto: 'Autoriza a divulgação da imagem em nossa rede social?' },
-  { id: 12, texto: 'Como soube do evento? (Participação em Flash Day / Evento)' }
+  { id: 12, texto: 'Como soube do evento? (Participação em Flash Day / Evento)' },
 ];
 
 const OPCOES_COMO_CONHECEU = [
@@ -30,188 +30,47 @@ const OPCOES_COMO_CONHECEU = [
   'Indicação de amigo',
   'Google / Maps',
   'Passando na frente',
-  'Evento / Flash Day'
+  'Evento / Flash Day',
 ];
-
 const OPCOES_PROFISSIONAL = ['Baiers (Artista Principal)', 'Convidado / Guest'];
-
 const OPCOES_REGIAO = [
   'Braço / Antebraço',
   'Perna / Coxa / Panturrilha',
   'Costas / Ombro',
   'Peito / Costela',
   'Mão / Pescoço / Rosto',
-  'Outra região'
+  'Outra região',
 ];
-
-const TERMOS_TEXTO =
-  'Eu abaixo assinado, autorizo e concordo com o serviço prestado, estando ciente dos cuidados recomendados pelo Técnico aplicador. Concordo e autorizo o uso dos equipamentos e produtos utilizados nas tatuagens ou piercings por mim contratados. Estou ciente que devo acompanhar o processo de cicatrização, mantendo higiene e cuidados diários. Retoque de tatuagem, sem ônus, até o prazo máximo de 90 dias corridos, contados a partir da realização do serviço, inclusive e somente na região onde o serviço tenha sido realizado e que não tenha sido submetido a exposição ao sol e nem se encontre em estado de bronzeamento. Quaisquer retoques não descritos no item acima, apenas serão realizados mediante pagamento do valor mínimo de serviço de tatuagem, conforme tabela em vigor na data do serviço a ser realizado. Estou ciente de que a tatuagem é um processo de pigmentação permanente da pele e que sua retirada requer métodos cirúrgicos ou abrasivos. Declaro para todos os fins que as informações contidas neste documento são verdadeiras e assumo na total responsabilidade do que divergências nestas declarações possam causar. No caso de menor, eu responsável, estou ciente e autorizo a aplicação de piercing ou tatuagem, assinando abaixo.';
 
 const INPUT_CLASS =
   'w-full p-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm';
 
-type DadosDocumento = {
-  estudio: string;
-  nome: string;
-  cpf: string;
-  rg: string;
-  nascimento: string;
-  sexo: string;
-  whatsapp: string;
-  email: string;
-  enderecoCompleto: string;
-  tipoSanguineo: string;
-  comoConheceu: string;
-  profissional: string;
-  servico: string;
-  regiaoCorpo: string;
-  descricaoProcedimento: string;
-  respostas: { id: number; texto: string; resposta: string; obs: string }[];
-  assinaturaTipo: string;
-  assinaturaImg: string | null;
-};
-
-const gerarPDFEstilizado = (docDados: DadosDocumento) => {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const isRedFox = docDados.estudio === 'Red Fox';
-  const corPrimaria: [number, number, number] = isRedFox ? [234, 88, 12] : [30, 58, 138];
-  const nomeEstudio = isRedFox ? 'THE RED FOX TATTOO' : 'BAIERSART TATTOO STUDIO';
-
-  doc.setFillColor(...corPrimaria);
-  doc.rect(0, 0, 210, 30, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text(nomeEstudio, 14, 13);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text('FICHA DE ANAMNESE E TERMO DE CONSENTIMENTO (LGPD)', 14, 20);
-
-  doc.setFontSize(8);
-  doc.text(`Emitido em: ${new Date().toLocaleString('pt-BR')}`, 14, 26);
-
-  let y = 38;
-
-  const tituloSecao = (titulo: string) => {
-    if (y > 265) {
-      doc.addPage();
-      y = 18;
-    }
-    doc.setFillColor(243, 244, 246);
-    doc.roundedRect(14, y - 5, 182, 8, 1.5, 1.5, 'F');
-    doc.setTextColor(...corPrimaria);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.text(titulo, 17, y + 0.5);
-    doc.setTextColor(31, 41, 55);
-    y += 8;
-  };
-
-  tituloSecao('1. IDENTIFICAÇÃO DO CLIENTE');
-  doc.setFontSize(9);
-
-  const linhaDupla = (l1: string, v1: string, l2: string, v2: string) => {
-    doc.setFont('helvetica', 'bold');
-    doc.text(l1, 16, y);
-    doc.setFont('helvetica', 'normal');
-    doc.text(v1 || '-', 42, y);
-
-    doc.setFont('helvetica', 'bold');
-    doc.text(l2, 112, y);
-    doc.setFont('helvetica', 'normal');
-    doc.text(v2 || '-', 142, y);
-    y += 5.5;
-  };
-
-  linhaDupla('Nome:', docDados.nome, 'CPF:', docDados.cpf);
-  linhaDupla('Nascimento:', docDados.nascimento, 'RG:', docDados.rg);
-  linhaDupla('WhatsApp:', docDados.whatsapp, 'Sexo:', docDados.sexo);
-  linhaDupla('E-mail:', docDados.email, 'Tipo Sang.:', docDados.tipoSanguineo);
-
-  doc.setFont('helvetica', 'bold');
-  doc.text('Endereço:', 16, y);
-  doc.setFont('helvetica', 'normal');
-  const endLinhas = doc.splitTextToSize(docDados.enderecoCompleto || '-', 150);
-  doc.text(endLinhas, 42, y);
-  y += endLinhas.length * 4.5 + 4;
-
-  tituloSecao('2. DADOS DO PROCEDIMENTO');
-  linhaDupla('Profissional:', docDados.profissional, 'Serviço:', docDados.servico);
-  linhaDupla('Região:', docDados.regiaoCorpo, 'Descrição:', docDados.descricaoProcedimento);
-  y += 2;
-
-  tituloSecao('3. AVALIAÇÃO DE SAÚDE');
-  docDados.respostas.forEach((item, idx) => {
-    const obsTexto = item.obs ? ` — Obs: ${item.obs}` : '';
-    const linhasPergunta = doc.splitTextToSize(`${item.id}. ${item.texto}${obsTexto}`, 152);
-    const alturaLinha = Math.max(6.5, linhasPergunta.length * 4.2 + 2);
-
-    if (y + alturaLinha > 275) {
-      doc.addPage();
-      y = 18;
-    }
-
-    if (idx % 2 === 0) {
-      doc.setFillColor(249, 250, 251);
-      doc.rect(14, y - 4, 182, alturaLinha, 'F');
-    }
-
-    doc.setTextColor(31, 41, 55);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.text(linhasPergunta, 16, y);
-
-    const resp = (item.resposta || 'N/R').toUpperCase();
-    const isSim = resp === 'SIM';
-    doc.setFillColor(isSim ? 254 : 220, isSim ? 226 : 252, isSim ? 226 : 231);
-    doc.roundedRect(174, y - 3.5, 20, 5.2, 1.5, 1.5, 'F');
-    doc.setTextColor(isSim ? 185 : 21, isSim ? 28 : 128, isSim ? 28 : 61);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.text(resp, 184, y, { align: 'center' });
-
-    y += alturaLinha;
-  });
-
-  y += 4;
-
-  tituloSecao('4. TERMO DE RESPONSABILIDADE E ASSINATURA');
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(75, 85, 99);
-  const termosLinhas = doc.splitTextToSize(TERMOS_TEXTO, 178);
-  if (y + termosLinhas.length * 3.5 + 32 > 282) {
-    doc.addPage();
-    y = 18;
-  }
-  doc.text(termosLinhas, 16, y);
-  y += termosLinhas.length * 3.4 + 6;
-
-  doc.setDrawColor(209, 213, 219);
-  doc.roundedRect(14, y, 182, 28, 2, 2);
-
-  if (docDados.assinaturaImg) {
-    const formatoImg = docDados.assinaturaImg.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
-    doc.addImage(docDados.assinaturaImg, formatoImg, 72, y + 2, 66, 17);
-  } else {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(107, 114, 128);
-    doc.text(docDados.assinaturaTipo, 105, y + 12, { align: 'center' });
-  }
-
-  doc.setDrawColor(156, 163, 175);
-  doc.line(55, y + 20, 155, y + 20);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(31, 41, 55);
-  doc.text(docDados.nome || 'Assinatura do Cliente', 105, y + 24.5, { align: 'center' });
-
-  const nomeArquivo = (docDados.nome || 'Cliente').trim().replace(/\s+/g, '_');
-  doc.save(`Ficha_Anamnese_${nomeArquivo}.pdf`);
-};
+const criarEstadoInicial = (
+  imp: DadosFichaImportada | null,
+  nomeInicial: string,
+  telefoneInicial: string,
+  estudioPadrao: string
+) => ({
+  estudio: imp?.estudio || estudioPadrao,
+  nome: imp?.nome || nomeInicial,
+  cpf: imp?.cpf || '',
+  rg: imp?.rg || '',
+  nascimento: imp?.nascimento || '',
+  sexo: imp?.sexo || '',
+  whatsapp: imp?.whatsapp || telefoneInicial,
+  email: imp?.email || '',
+  cep: imp?.cep || '',
+  endereco: imp?.endereco || '',
+  bairro: imp?.bairro || '',
+  cidade: imp?.cidade || '',
+  uf: imp?.uf || '',
+  tipoSanguineo: imp?.tipoSanguineo || 'Não sei / não informar',
+  comoConheceu: imp?.comoConheceu || '',
+  profissional: imp?.profissional || 'Baiers (Artista Principal)',
+  servico: imp?.servico || 'Tatuagem',
+  descricaoProcedimento: imp?.descricaoProcedimento || '',
+  regiaoCorpo: imp?.regiaoCorpo || '',
+});
 
 export default function FichaAnamneseForm({
   nomeInicial = '',
@@ -219,45 +78,21 @@ export default function FichaAnamneseForm({
   estudioPadrao = 'Baiersart',
   dadosImportados = null,
   onSalvarConcluir,
-  onCancelar
+  onCancelar,
 }: FichaProps) {
-  const [estudio, setEstudio] = useState<string>(
-    dadosImportados?.estudio || estudioPadrao
+  const { aviso } = useNotificacao();
+  const [form, setForm] = useState(() =>
+    criarEstadoInicial(dadosImportados, nomeInicial, telefoneInicial, estudioPadrao)
   );
-  const [salvando, setSalvando] = useState(false);
-  const [mostrarDocumento, setMostrarDocumento] = useState(false);
-
-  const [nome, setNome] = useState(dadosImportados?.nome || nomeInicial);
-  const [cpf, setCpf] = useState(dadosImportados?.cpf || '');
-  const [rg, setRg] = useState(dadosImportados?.rg || '');
-  const [nascimento, setNascimento] = useState(dadosImportados?.nascimento || '');
-  const [sexo, setSexo] = useState(dadosImportados?.sexo || '');
-  const [whatsapp, setWhatsapp] = useState(dadosImportados?.whatsapp || telefoneInicial);
-  const [email, setEmail] = useState(dadosImportados?.email || '');
-  const [cep, setCep] = useState(dadosImportados?.cep || '');
-  const [endereco, setEndereco] = useState(dadosImportados?.endereco || '');
-  const [bairro, setBairro] = useState(dadosImportados?.bairro || '');
-  const [cidade, setCidade] = useState(dadosImportados?.cidade || '');
-  const [uf, setUf] = useState(dadosImportados?.uf || '');
-  const [tipoSanguineo, setTipoSanguineo] = useState(
-    dadosImportados?.tipoSanguineo || 'Não sei / não informar'
-  );
-  const [comoConheceu, setComoConheceu] = useState(dadosImportados?.comoConheceu || '');
-  const [fotoCliente, setFotoCliente] = useState<string | null>(null);
-
-  const [profissional, setProfissional] = useState(
-    dadosImportados?.profissional || 'Baiers (Artista Principal)'
-  );
-  const [servico, setServico] = useState(dadosImportados?.servico || 'Tatuagem');
-  const [descricaoProcedimento, setDescricaoProcedimento] = useState(
-    dadosImportados?.descricaoProcedimento || ''
-  );
-  const [regiaoCorpo, setRegiaoCorpo] = useState(dadosImportados?.regiaoCorpo || '');
+  const atualizarCampo = <K extends keyof typeof form>(campo: K, valor: (typeof form)[K]) =>
+    setForm((prev) => ({ ...prev, [campo]: valor }));
 
   const [respostasSaude, setRespostasSaude] = useState<{
     [id: number]: { resposta: 'Sim' | 'Não' | ''; obs: string };
   }>(dadosImportados?.respostasSaude || {});
 
+  const [salvando, setSalvando] = useState(false);
+  const [mostrarDocumento, setMostrarDocumento] = useState(false);
   const [aceiteVerdadeiro, setAceiteVerdadeiro] = useState(Boolean(dadosImportados));
   const [aceiteLGPD, setAceiteLGPD] = useState(Boolean(dadosImportados));
   const [usarAssinaturaManual, setUsarAssinaturaManual] = useState(false);
@@ -268,58 +103,47 @@ export default function FichaAnamneseForm({
     dadosImportados?.assinaturaTipo || null
   );
   const [desenhando, setDesenhando] = useState(false);
-
+  const [fotoCliente, setFotoCliente] = useState<string | null>(null);
   const [docFrente, setDocFrente] = useState<string | null>(null);
   const [docVerso, setDocVerso] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Atualiza campos caso um PDF novo seja importado com o formulário já montado
   useEffect(() => {
     if (!dadosImportados) return;
-    setEstudio(dadosImportados.estudio || estudioPadrao);
-    if (dadosImportados.nome) setNome(dadosImportados.nome);
-    if (dadosImportados.cpf) setCpf(dadosImportados.cpf);
-    if (dadosImportados.rg) setRg(dadosImportados.rg);
-    if (dadosImportados.nascimento) setNascimento(dadosImportados.nascimento);
-    if (dadosImportados.sexo) setSexo(dadosImportados.sexo);
-    if (dadosImportados.whatsapp) setWhatsapp(dadosImportados.whatsapp);
-    if (dadosImportados.email) setEmail(dadosImportados.email);
-    if (dadosImportados.cep) setCep(dadosImportados.cep);
-    if (dadosImportados.endereco) setEndereco(dadosImportados.endereco);
-    if (dadosImportados.bairro) setBairro(dadosImportados.bairro);
-    if (dadosImportados.cidade) setCidade(dadosImportados.cidade);
-    if (dadosImportados.uf) setUf(dadosImportados.uf);
-    if (dadosImportados.tipoSanguineo) setTipoSanguineo(dadosImportados.tipoSanguineo);
-    if (dadosImportados.comoConheceu) setComoConheceu(dadosImportados.comoConheceu);
-    if (dadosImportados.profissional) setProfissional(dadosImportados.profissional);
-    if (dadosImportados.servico) setServico(dadosImportados.servico);
-    if (dadosImportados.regiaoCorpo) setRegiaoCorpo(dadosImportados.regiaoCorpo);
-    if (dadosImportados.descricaoProcedimento) {
-      setDescricaoProcedimento(dadosImportados.descricaoProcedimento);
-    }
+    setForm((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        Object.entries(criarEstadoInicial(dadosImportados, nomeInicial, telefoneInicial, estudioPadrao))
+          .filter(([, v]) => Boolean(v))
+      ),
+    }));
     setRespostasSaude(dadosImportados.respostasSaude || {});
     setAceiteVerdadeiro(true);
     setAceiteLGPD(true);
     setUsarAssinaturaManual(false);
     setAssinaturaDataUrl(dadosImportados.assinaturaImg || null);
     setAssinaturaTipoImportada(dadosImportados.assinaturaTipo || null);
-  }, [dadosImportados, estudioPadrao]);
+  }, [dadosImportados, estudioPadrao, nomeInicial, telefoneInicial]);
 
   const buscarCep = async (valorCep: string) => {
     const limpo = valorCep.replace(/\D/g, '');
-    setCep(valorCep);
-    if (limpo.length === 8) {
-      try {
-        const res = await fetch(`https://viacep.com.br/ws/${limpo}/json/`);
-        const data = await res.json();
-        if (!data.erro) {
-          setEndereco(data.logradouro || '');
-          setBairro(data.bairro || '');
-          setCidade(data.localidade || '');
-          setUf(data.uf || '');
-        }
-      } catch {}
+    atualizarCampo('cep', valorCep);
+    if (limpo.length !== 8) return;
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${limpo}/json/`);
+      const data = await res.json();
+      if (!data.erro) {
+        setForm((prev) => ({
+          ...prev,
+          endereco: data.logradouro || prev.endereco,
+          bairro: data.bairro || prev.bairro,
+          cidade: data.localidade || prev.cidade,
+          uf: data.uf || prev.uf,
+        }));
+      }
+    } catch {
+      // Falha silenciosa de rede no autopreenchimento de CEP
     }
   };
 
@@ -335,11 +159,8 @@ export default function FichaAnamneseForm({
     if (!usarAssinaturaManual || !canvasRef.current) return;
     const canvas = canvasRef.current;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = 500;
-    const height = 160;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-
+    canvas.width = 500 * dpr;
+    canvas.height = 160 * dpr;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.scale(dpr, dpr);
@@ -352,12 +173,10 @@ export default function FichaAnamneseForm({
 
   const obterPosicao = (e: React.MouseEvent | React.TouchEvent, canvas: HTMLCanvasElement) => {
     const rect = canvas.getBoundingClientRect();
-    const scaleX = 500 / rect.width;
-    const scaleY = 160 / rect.height;
     const ponto = 'touches' in e ? e.touches[0] : e;
     return {
-      x: (ponto.clientX - rect.left) * scaleX,
-      y: (ponto.clientY - rect.top) * scaleY
+      x: (ponto.clientX - rect.left) * (500 / rect.width),
+      y: (ponto.clientY - rect.top) * (160 / rect.height),
     };
   };
 
@@ -372,11 +191,10 @@ export default function FichaAnamneseForm({
   };
 
   const moverTraco = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!desenhando) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const { x, y } = obterPosicao(e, canvas);
+    if (!desenhando || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = obterPosicao(e, canvasRef.current);
     ctx.lineTo(x, y);
     ctx.stroke();
   };
@@ -391,94 +209,83 @@ export default function FichaAnamneseForm({
   };
 
   const limparAssinatura = () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (canvas && ctx) {
-      ctx.clearRect(0, 0, 500, 160);
-    }
+    canvasRef.current?.getContext('2d')?.clearRect(0, 0, 500, 160);
     setAssinaturaDataUrl(null);
   };
 
   const resolverTipoAssinatura = () => {
-    if (usarAssinaturaManual && assinaturaDataUrl) {
-      return 'Assinado à mão digitalmente';
-    }
-    if (assinaturaTipoImportada) {
-      return assinaturaTipoImportada;
-    }
-    return 'Aceite Eletrônico Validado';
+    if (usarAssinaturaManual && assinaturaDataUrl) return 'Assinado à mão digitalmente';
+    return assinaturaTipoImportada || 'Aceite Eletrônico Validado';
   };
 
-  const montarDadosDocumento = (): DadosDocumento => {
-    const cidadeUf = cidade && uf ? `${cidade}/${uf}` : cidade || 'Não informada';
-    const enderecoCompleto = endereco
-      ? `${endereco}, ${bairro || '-'} - ${cidadeUf} (CEP: ${cep || '-'})`
-      : cidadeUf;
+  const cidadeFormatada =
+    form.cidade && form.uf ? `${form.cidade}/${form.uf}` : form.cidade || 'Não informada';
 
-    return {
-      estudio,
-      nome: nome.trim(),
-      cpf: cpf.trim(),
-      rg: rg.trim(),
-      nascimento,
-      sexo,
-      whatsapp: whatsapp.trim(),
-      email: email.trim(),
-      enderecoCompleto,
-      tipoSanguineo,
-      comoConheceu,
-      profissional,
-      servico,
-      regiaoCorpo,
-      descricaoProcedimento: descricaoProcedimento.trim(),
-      respostas: PERGUNTAS_SAUDE.map((p) => ({
-        id: p.id,
-        texto: p.texto,
-        resposta: respostasSaude[p.id]?.resposta || 'Não respondida',
-        obs: respostasSaude[p.id]?.obs || ''
-      })),
-      assinaturaTipo: resolverTipoAssinatura(),
-      assinaturaImg: assinaturaDataUrl
-    };
-  };
+  const montarDadosDocumento = (): DadosDocumento => ({
+    estudio: form.estudio,
+    nome: form.nome.trim(),
+    cpf: form.cpf.trim(),
+    rg: form.rg.trim(),
+    nascimento: form.nascimento,
+    sexo: form.sexo,
+    whatsapp: form.whatsapp.trim(),
+    email: form.email.trim(),
+    enderecoCompleto: form.endereco
+      ? `${form.endereco}, ${form.bairro || '-'} - ${cidadeFormatada} (CEP: ${form.cep || '-'})`
+      : cidadeFormatada,
+    tipoSanguineo: form.tipoSanguineo,
+    comoConheceu: form.comoConheceu,
+    profissional: form.profissional,
+    servico: form.servico,
+    regiaoCorpo: form.regiaoCorpo,
+    descricaoProcedimento: form.descricaoProcedimento.trim(),
+    respostas: PERGUNTAS_SAUDE.map((p) => ({
+      id: p.id,
+      texto: p.texto,
+      resposta: respostasSaude[p.id]?.resposta || 'Não respondida',
+      obs: respostasSaude[p.id]?.obs || '',
+    })),
+    assinaturaTipo: resolverTipoAssinatura(),
+    assinaturaImg: assinaturaDataUrl,
+  });
 
   const validarEConcluir = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (
-      !nome.trim() ||
-      !cpf.trim() ||
-      !nascimento ||
-      !sexo ||
-      !whatsapp.trim() ||
-      !profissional ||
-      !servico
+      !form.nome.trim() ||
+      !form.cpf.trim() ||
+      !form.nascimento ||
+      !form.sexo ||
+      !form.whatsapp.trim() ||
+      !form.profissional ||
+      !form.servico
     ) {
-      alert('Por favor, preencha todos os campos pessoais e de procedimento marcados com *.');
+      aviso('Preencha todos os campos pessoais e de procedimento marcados com *.', 'aviso');
       return;
     }
 
-    const faltouPergunta = PERGUNTAS_SAUDE.some((p) => !respostasSaude[p.id]?.resposta);
-    if (faltouPergunta) {
-      alert('Responda SIM ou NÃO para todas as perguntas da Avaliação de Saúde antes de concluir.');
+    if (PERGUNTAS_SAUDE.some((p) => !respostasSaude[p.id]?.resposta)) {
+      aviso('Responda SIM ou NÃO para todas as perguntas da Avaliação de Saúde.', 'aviso');
       return;
     }
 
     if (!aceiteVerdadeiro || !aceiteLGPD) {
-      alert('Você precisa marcar as duas caixas de Consentimento obrigatório.');
+      aviso('Marque as duas caixas de Consentimento obrigatório.', 'aviso');
       return;
     }
 
-    if (onSalvarConcluir) {
-      setSalvando(true);
+    if (!onSalvarConcluir) return;
 
-      const listaRespostasCompletas = PERGUNTAS_SAUDE.map((p) => ({
+    setSalvando(true);
+    try {
+      const respostasResumo = PERGUNTAS_SAUDE.map((p) => ({
         pergunta: `${p.id}. ${p.texto}`,
         resposta: (respostasSaude[p.id]?.resposta || 'Não') as 'Sim' | 'Não',
-        obs: respostasSaude[p.id]?.obs || ''
+        obs: respostasSaude[p.id]?.obs || '',
       }));
 
-      const alertasDetectados = PERGUNTAS_SAUDE.filter(
+      const alertasSaude = PERGUNTAS_SAUDE.filter(
         (p) => p.id <= 8 && respostasSaude[p.id]?.resposta === 'Sim'
       ).map((p) => {
         const obs = respostasSaude[p.id]?.obs;
@@ -487,36 +294,38 @@ export default function FichaAnamneseForm({
 
       await onSalvarConcluir({
         id: Date.now(),
-        nome: nome.trim(),
-        cpf: cpf.trim(),
-        rg: rg.trim(),
-        nascimento,
-        sexo,
-        telefone: whatsapp.trim(),
-        email: email.trim(),
+        nome: form.nome.trim(),
+        cpf: form.cpf.trim(),
+        rg: form.rg.trim(),
+        nascimento: form.nascimento,
+        sexo: form.sexo,
+        telefone: form.whatsapp.trim(),
+        email: form.email.trim(),
         instagram: '',
-        cep: cep.trim(),
-        endereco: endereco.trim(),
-        bairro: bairro.trim(),
-        cidade: cidade && uf ? `${cidade}/${uf}` : cidade || 'Não informada',
-        tipoSanguineo,
-        comoConheceu,
-        estudio,
-        profissional,
-        servico,
-        regiaoCorpo,
-        descricaoProcedimento: descricaoProcedimento.trim(),
-        alertasSaude: alertasDetectados,
-        respostasResumo: listaRespostasCompletas,
+        cep: form.cep.trim(),
+        endereco: form.endereco.trim(),
+        bairro: form.bairro.trim(),
+        cidade: cidadeFormatada,
+        tipoSanguineo: form.tipoSanguineo,
+        comoConheceu: form.comoConheceu,
+        estudio: form.estudio,
+        profissional: form.profissional,
+        servico: form.servico,
+        regiaoCorpo: form.regiaoCorpo,
+        descricaoProcedimento: form.descricaoProcedimento.trim(),
+        alertasSaude,
+        respostasResumo,
         assinaturaTipo: resolverTipoAssinatura(),
-        assinaturaImg: assinaturaDataUrl
+        assinaturaImg: assinaturaDataUrl,
+        fotoCliente,
+        docFrente,
+        docVerso,
       });
-
+    } finally {
       setSalvando(false);
     }
   };
 
-  const docAtual = mostrarDocumento ? montarDadosDocumento() : null;
   const perguntasFaltantes = PERGUNTAS_SAUDE.filter((p) => !respostasSaude[p.id]?.resposta).length;
 
   return (
@@ -534,8 +343,7 @@ export default function FichaAnamneseForm({
               </span>
             </div>
             <p className="text-xs text-indigo-700 leading-relaxed">
-              Os dados encontrados no PDF foram preenchidos automaticamente abaixo. Confira se está
-              tudo certo
+              Os dados encontrados no PDF foram preenchidos abaixo. Confira
               {perguntasFaltantes > 0
                 ? ` e complete as ${perguntasFaltantes} pergunta(s) de saúde em aberto`
                 : ''}{' '}
@@ -546,40 +354,31 @@ export default function FichaAnamneseForm({
 
         <div className="bg-blue-50/70 border border-blue-200 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-bold text-blue-900 uppercase">
-              Estúdio Responsável pelo Termo
-            </p>
+            <p className="text-xs font-bold text-blue-900 uppercase">Estúdio Responsável pelo Termo</p>
             <p className="text-xs text-blue-700">Define o nome jurídico no documento LGPD</p>
           </div>
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setEstudio('Baiersart')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition-colors ${
-                estudio === 'Baiersart'
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-gray-600 border-gray-300'
-              }`}
-            >
-              Baiersart
-            </button>
-            <button
-              type="button"
-              onClick={() => setEstudio('Red Fox')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition-colors ${
-                estudio === 'Red Fox'
-                  ? 'bg-orange-600 text-white border-orange-600'
-                  : 'bg-white text-gray-600 border-gray-300'
-              }`}
-            >
-              Red Fox
-            </button>
+            {(['Baiersart', 'Red Fox'] as const).map((est) => (
+              <button
+                key={est}
+                type="button"
+                onClick={() => atualizarCampo('estudio', est)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition-colors ${
+                  form.estudio === est
+                    ? est === 'Red Fox'
+                      ? 'bg-orange-600 text-white border-orange-600'
+                      : 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-600 border-gray-300'
+                }`}
+              >
+                {est}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="space-y-4">
           <h4 className="text-lg font-bold text-gray-800 border-b pb-2">Seus dados</h4>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
               <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -588,8 +387,8 @@ export default function FichaAnamneseForm({
               <input
                 type="text"
                 required
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
+                value={form.nome}
+                onChange={(e) => atualizarCampo('nome', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="Nome completo"
               />
@@ -602,8 +401,8 @@ export default function FichaAnamneseForm({
               <input
                 type="text"
                 required
-                value={cpf}
-                onChange={(e) => setCpf(e.target.value)}
+                value={form.cpf}
+                onChange={(e) => atualizarCampo('cpf', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="000.000.000-00"
               />
@@ -613,8 +412,8 @@ export default function FichaAnamneseForm({
               <label className="block text-xs font-bold text-gray-700 mb-1">RG (opcional)</label>
               <input
                 type="text"
-                value={rg}
-                onChange={(e) => setRg(e.target.value)}
+                value={form.rg}
+                onChange={(e) => atualizarCampo('rg', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="Só se tiver"
               />
@@ -627,8 +426,8 @@ export default function FichaAnamneseForm({
               <input
                 type="date"
                 required
-                value={nascimento}
-                onChange={(e) => setNascimento(e.target.value)}
+                value={form.nascimento}
+                onChange={(e) => atualizarCampo('nascimento', e.target.value)}
                 className={INPUT_CLASS}
               />
             </div>
@@ -639,8 +438,8 @@ export default function FichaAnamneseForm({
               </label>
               <select
                 required
-                value={sexo}
-                onChange={(e) => setSexo(e.target.value)}
+                value={form.sexo}
+                onChange={(e) => atualizarCampo('sexo', e.target.value)}
                 className={INPUT_CLASS}
               >
                 <option value="">Selecione</option>
@@ -657,8 +456,8 @@ export default function FichaAnamneseForm({
               <input
                 type="tel"
                 required
-                value={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.value)}
+                value={form.whatsapp}
+                onChange={(e) => atualizarCampo('whatsapp', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="DDD + número"
               />
@@ -668,8 +467,8 @@ export default function FichaAnamneseForm({
               <label className="block text-xs font-bold text-gray-700 mb-1">E-mail</label>
               <input
                 type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={form.email}
+                onChange={(e) => atualizarCampo('email', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="seu@email.com"
               />
@@ -679,7 +478,7 @@ export default function FichaAnamneseForm({
               <label className="block text-xs font-bold text-gray-700 mb-1">CEP</label>
               <input
                 type="text"
-                value={cep}
+                value={form.cep}
                 onChange={(e) => buscarCep(e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="00000-000"
@@ -690,8 +489,8 @@ export default function FichaAnamneseForm({
               <label className="block text-xs font-bold text-gray-700 mb-1">Endereço</label>
               <input
                 type="text"
-                value={endereco}
-                onChange={(e) => setEndereco(e.target.value)}
+                value={form.endereco}
+                onChange={(e) => atualizarCampo('endereco', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="Rua, número"
               />
@@ -701,8 +500,8 @@ export default function FichaAnamneseForm({
               <label className="block text-xs font-bold text-gray-700 mb-1">Bairro</label>
               <input
                 type="text"
-                value={bairro}
-                onChange={(e) => setBairro(e.target.value)}
+                value={form.bairro}
+                onChange={(e) => atualizarCampo('bairro', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="Bairro"
               />
@@ -713,8 +512,8 @@ export default function FichaAnamneseForm({
                 <label className="block text-xs font-bold text-gray-700 mb-1">Cidade</label>
                 <input
                   type="text"
-                  value={cidade}
-                  onChange={(e) => setCidade(e.target.value)}
+                  value={form.cidade}
+                  onChange={(e) => atualizarCampo('cidade', e.target.value)}
                   className={INPUT_CLASS}
                   placeholder="Cidade"
                 />
@@ -724,8 +523,8 @@ export default function FichaAnamneseForm({
                 <input
                   type="text"
                   maxLength={2}
-                  value={uf}
-                  onChange={(e) => setUf(e.target.value.toUpperCase())}
+                  value={form.uf}
+                  onChange={(e) => atualizarCampo('uf', e.target.value.toUpperCase())}
                   className={`${INPUT_CLASS} text-center`}
                   placeholder="PR"
                 />
@@ -735,29 +534,25 @@ export default function FichaAnamneseForm({
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Tipo sanguíneo</label>
               <select
-                value={tipoSanguineo}
-                onChange={(e) => setTipoSanguineo(e.target.value)}
+                value={form.tipoSanguineo}
+                onChange={(e) => atualizarCampo('tipoSanguineo', e.target.value)}
                 className={INPUT_CLASS}
               >
-                <option value="Não sei / não informar">Não sei / não informar</option>
-                <option value="A+">A+</option>
-                <option value="A-">A-</option>
-                <option value="B+">B+</option>
-                <option value="B-">B-</option>
-                <option value="AB+">AB+</option>
-                <option value="AB-">AB-</option>
-                <option value="O+">O+</option>
-                <option value="O-">O-</option>
+                {['Não sei / não informar', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(
+                  (t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  )
+                )}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Como nos conheceu?
-              </label>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Como nos conheceu?</label>
               <select
-                value={comoConheceu}
-                onChange={(e) => setComoConheceu(e.target.value)}
+                value={form.comoConheceu}
+                onChange={(e) => atualizarCampo('comoConheceu', e.target.value)}
                 className={INPUT_CLASS}
               >
                 <option value="">Selecione</option>
@@ -766,8 +561,8 @@ export default function FichaAnamneseForm({
                     {op}
                   </option>
                 ))}
-                {comoConheceu && !OPCOES_COMO_CONHECEU.includes(comoConheceu) && (
-                  <option value={comoConheceu}>{comoConheceu}</option>
+                {form.comoConheceu && !OPCOES_COMO_CONHECEU.includes(form.comoConheceu) && (
+                  <option value={form.comoConheceu}>{form.comoConheceu}</option>
                 )}
               </select>
             </div>
@@ -795,7 +590,6 @@ export default function FichaAnamneseForm({
 
         <div className="space-y-4 pt-4 border-t border-gray-200">
           <h4 className="text-lg font-bold text-gray-800 border-b pb-2">Procedimento</h4>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -803,8 +597,8 @@ export default function FichaAnamneseForm({
               </label>
               <select
                 required
-                value={profissional}
-                onChange={(e) => setProfissional(e.target.value)}
+                value={form.profissional}
+                onChange={(e) => atualizarCampo('profissional', e.target.value)}
                 className={INPUT_CLASS}
               >
                 {OPCOES_PROFISSIONAL.map((op) => (
@@ -812,8 +606,8 @@ export default function FichaAnamneseForm({
                     {op}
                   </option>
                 ))}
-                {profissional && !OPCOES_PROFISSIONAL.includes(profissional) && (
-                  <option value={profissional}>{profissional}</option>
+                {form.profissional && !OPCOES_PROFISSIONAL.includes(form.profissional) && (
+                  <option value={form.profissional}>{form.profissional}</option>
                 )}
               </select>
             </div>
@@ -824,8 +618,8 @@ export default function FichaAnamneseForm({
               </label>
               <select
                 required
-                value={servico}
-                onChange={(e) => setServico(e.target.value)}
+                value={form.servico}
+                onChange={(e) => atualizarCampo('servico', e.target.value)}
                 className={INPUT_CLASS}
               >
                 <option value="Tatuagem">Tatuagem</option>
@@ -837,8 +631,8 @@ export default function FichaAnamneseForm({
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Região do corpo</label>
               <select
-                value={regiaoCorpo}
-                onChange={(e) => setRegiaoCorpo(e.target.value)}
+                value={form.regiaoCorpo}
+                onChange={(e) => atualizarCampo('regiaoCorpo', e.target.value)}
                 className={INPUT_CLASS}
               >
                 <option value="">Selecione</option>
@@ -847,8 +641,8 @@ export default function FichaAnamneseForm({
                     {op}
                   </option>
                 ))}
-                {regiaoCorpo && !OPCOES_REGIAO.includes(regiaoCorpo) && (
-                  <option value={regiaoCorpo}>{regiaoCorpo}</option>
+                {form.regiaoCorpo && !OPCOES_REGIAO.includes(form.regiaoCorpo) && (
+                  <option value={form.regiaoCorpo}>{form.regiaoCorpo}</option>
                 )}
               </select>
             </div>
@@ -859,8 +653,8 @@ export default function FichaAnamneseForm({
               </label>
               <input
                 type="text"
-                value={descricaoProcedimento}
-                onChange={(e) => setDescricaoProcedimento(e.target.value)}
+                value={form.descricaoProcedimento}
+                onChange={(e) => atualizarCampo('descricaoProcedimento', e.target.value)}
                 className={INPUT_CLASS}
                 placeholder="Ex: Floral Fineline 12cm"
               />
@@ -891,49 +685,35 @@ export default function FichaAnamneseForm({
                   </p>
 
                   <div className="flex gap-4">
-                    <label
-                      className={`flex-1 flex items-center justify-center gap-2 p-2.5 rounded-lg border-2 cursor-pointer font-bold text-sm transition-all ${
-                        atual.resposta === 'Sim'
+                    {(['Sim', 'Não'] as const).map((opcao) => {
+                      const ativo = atual.resposta === opcao;
+                      const corAtiva =
+                        opcao === 'Sim'
                           ? 'border-red-500 bg-red-50 text-red-700'
-                          : 'border-gray-200 bg-white text-gray-600'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`pergunta_${pergunta.id}`}
-                        checked={atual.resposta === 'Sim'}
-                        onChange={() =>
-                          setRespostasSaude((prev) => ({
-                            ...prev,
-                            [pergunta.id]: { ...atual, resposta: 'Sim' }
-                          }))
-                        }
-                        className="accent-red-600"
-                      />
-                      Sim
-                    </label>
-
-                    <label
-                      className={`flex-1 flex items-center justify-center gap-2 p-2.5 rounded-lg border-2 cursor-pointer font-bold text-sm transition-all ${
-                        atual.resposta === 'Não'
-                          ? 'border-green-600 bg-green-50 text-green-700'
-                          : 'border-gray-200 bg-white text-gray-600'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`pergunta_${pergunta.id}`}
-                        checked={atual.resposta === 'Não'}
-                        onChange={() =>
-                          setRespostasSaude((prev) => ({
-                            ...prev,
-                            [pergunta.id]: { ...atual, resposta: 'Não' }
-                          }))
-                        }
-                        className="accent-green-600"
-                      />
-                      Não
-                    </label>
+                          : 'border-green-600 bg-green-50 text-green-700';
+                      return (
+                        <label
+                          key={opcao}
+                          className={`flex-1 flex items-center justify-center gap-2 p-2.5 rounded-lg border-2 cursor-pointer font-bold text-sm transition-all ${
+                            ativo ? corAtiva : 'border-gray-200 bg-white text-gray-600'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`pergunta_${pergunta.id}`}
+                            checked={ativo}
+                            onChange={() =>
+                              setRespostasSaude((prev) => ({
+                                ...prev,
+                                [pergunta.id]: { ...atual, resposta: opcao },
+                              }))
+                            }
+                            className={opcao === 'Sim' ? 'accent-red-600' : 'accent-green-600'}
+                          />
+                          {opcao}
+                        </label>
+                      );
+                    })}
                   </div>
 
                   <input
@@ -942,7 +722,7 @@ export default function FichaAnamneseForm({
                     onChange={(e) =>
                       setRespostasSaude((prev) => ({
                         ...prev,
-                        [pergunta.id]: { ...atual, obs: e.target.value }
+                        [pergunta.id]: { ...atual, obs: e.target.value },
                       }))
                     }
                     placeholder={`Observações sobre a pergunta ${pergunta.id} (opcional)`}
@@ -972,8 +752,7 @@ export default function FichaAnamneseForm({
             />
             <div className="text-xs">
               <p className="font-bold text-gray-800">
-                Declaro que as informações acima são verdadeiras{' '}
-                <span className="text-red-500">*</span>
+                Declaro que as informações acima são verdadeiras <span className="text-red-500">*</span>
               </p>
               <p className="text-gray-500 mt-0.5">
                 Li os termos e respondi a avaliação de saúde com sinceridade.
@@ -996,25 +775,19 @@ export default function FichaAnamneseForm({
               </p>
               <p className="text-gray-500 mt-0.5 leading-relaxed">
                 <strong>
-                  {estudio === 'Red Fox' ? 'The Red Fox Tattoo' : 'BaiersArt Tattoo Studio'}
+                  {form.estudio === 'Red Fox' ? 'The Red Fox Tattoo' : 'BaiersArt Tattoo Studio'}
                 </strong>{' '}
-                vai usar as respostas desta ficha apenas para avaliar riscos do procedimento,
-                executá-lo com segurança e cumprir obrigações sanitárias e legais. Os dados ficam
-                guardados enquanto durar essa obrigação e não são vendidos nem usados para
-                publicidade. Você pode pedir acesso, correção ou exclusão a qualquer momento pelos
-                contatos do estúdio.
+                usará as respostas apenas para avaliar riscos do procedimento, executá-lo com
+                segurança e cumprir obrigações sanitárias e legais.
               </p>
             </div>
           </label>
 
-          {/* PRÉVIA DA ASSINATURA EXTRAÍDA DO PDF */}
           {assinaturaDataUrl && !usarAssinaturaManual && (
             <div className="p-4 border border-emerald-200 rounded-xl bg-emerald-50/60 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="font-bold text-sm text-emerald-900">
-                    Assinatura extraída do PDF
-                  </p>
+                  <p className="font-bold text-sm text-emerald-900">Assinatura extraída do PDF</p>
                   <p className="text-xs text-emerald-700">
                     {assinaturaTipoImportada || 'Recorte leve salvo na ficha virtual'}
                   </p>
@@ -1051,7 +824,7 @@ export default function FichaAnamneseForm({
               <div>
                 <p className="font-bold text-sm text-gray-800">Quero assinar à mão nesta tela</p>
                 <p className="text-xs text-gray-500">
-                  Sem a assinatura o documento é gerado como aceite eletrônico e sai marcado assim.
+                  Sem assinatura manual, o documento é gerado como aceite eletrônico.
                 </p>
               </div>
             </label>
@@ -1072,9 +845,7 @@ export default function FichaAnamneseForm({
                   />
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-400">
-                    Desenhe sua assinatura acima com o dedo ou mouse
-                  </span>
+                  <span className="text-gray-400">Desenhe sua assinatura acima com o dedo ou mouse</span>
                   <button
                     type="button"
                     onClick={limparAssinatura}
@@ -1090,10 +861,7 @@ export default function FichaAnamneseForm({
           <div className="p-4 border border-gray-200 rounded-xl space-y-3">
             <div>
               <p className="font-bold text-sm text-gray-800">Foto do documento (opcional)</p>
-              <p className="text-xs text-gray-500">
-                Não é obrigatório. Envie a foto do documento só se o estúdio pedir. Você pode
-                concluir a ficha sem ela.
-              </p>
+              <p className="text-xs text-gray-500">Envie somente se o estúdio solicitar.</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1106,9 +874,7 @@ export default function FichaAnamneseForm({
                   onChange={(e) => lerArquivo(e, setDocFrente)}
                   className="w-full text-xs text-gray-500"
                 />
-                {docFrente && (
-                  <span className="text-[11px] text-green-600 font-bold">✓ Frente anexada</span>
-                )}
+                {docFrente && <span className="text-[11px] text-green-600 font-bold">✓ Frente anexada</span>}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -1120,9 +886,7 @@ export default function FichaAnamneseForm({
                   onChange={(e) => lerArquivo(e, setDocVerso)}
                   className="w-full text-xs text-gray-500"
                 />
-                {docVerso && (
-                  <span className="text-[11px] text-green-600 font-bold">✓ Verso anexado</span>
-                )}
+                {docVerso && <span className="text-[11px] text-green-600 font-bold">✓ Verso anexado</span>}
               </div>
             </div>
           </div>
@@ -1155,190 +919,11 @@ export default function FichaAnamneseForm({
         </div>
       </form>
 
-      {mostrarDocumento && docAtual && (
-        <div
-          onClick={() => setMostrarDocumento(false)}
-          className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-gray-100 w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
-          >
-            <div className="bg-white px-5 py-3.5 border-b border-gray-200 flex justify-between items-center shrink-0">
-              <span className="text-sm font-bold text-gray-800">
-                Prévia do Documento Oficial
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => gerarPDFEstilizado(docAtual)}
-                  className="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-blue-700 shadow-xs"
-                >
-                  Baixar PDF Estilizado
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMostrarDocumento(false)}
-                  className="text-gray-400 hover:text-gray-700 font-bold px-2 py-1"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 sm:p-6 overflow-y-auto">
-              <div className="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden text-left">
-                <div
-                  className={`px-6 py-5 text-white ${
-                    docAtual.estudio === 'Red Fox' ? 'bg-orange-600' : 'bg-blue-900'
-                  }`}
-                >
-                  <p className="text-[10px] font-bold tracking-widest uppercase opacity-80">
-                    Documento Oficial • LGPD
-                  </p>
-                  <h3 className="text-xl font-extrabold tracking-tight mt-0.5">
-                    {docAtual.estudio === 'Red Fox'
-                      ? 'THE RED FOX TATTOO'
-                      : 'BAIERSART TATTOO STUDIO'}
-                  </h3>
-                  <p className="text-xs opacity-90 mt-1">
-                    Ficha de Anamnese e Termo de Consentimento Livre e Esclarecido
-                  </p>
-                </div>
-
-                <div className="p-6 space-y-6 text-xs text-gray-700">
-                  <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
-                      1. Identificação do Cliente
-                    </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-100">
-                      <div className="col-span-2 sm:col-span-3">
-                        <span className="text-[10px] text-gray-400 block">Nome Completo</span>
-                        <strong className="text-sm text-gray-900">{docAtual.nome || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">CPF</span>
-                        <strong>{docAtual.cpf || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Nascimento</span>
-                        <strong>{docAtual.nascimento || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">WhatsApp</span>
-                        <strong>{docAtual.whatsapp || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Sexo</span>
-                        <strong>{docAtual.sexo || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Tipo Sanguíneo</span>
-                        <strong>{docAtual.tipoSanguineo}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">E-mail</span>
-                        <strong className="truncate block">{docAtual.email || '-'}</strong>
-                      </div>
-                      <div className="col-span-2 sm:col-span-3 pt-1 border-t border-gray-200/70">
-                        <span className="text-[10px] text-gray-400 block">Endereço</span>
-                        <strong>{docAtual.enderecoCompleto}</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
-                      2. Dados do Procedimento
-                    </h4>
-                    <div className="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-100">
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Profissional</span>
-                        <strong>{docAtual.profissional}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Serviço</span>
-                        <strong>{docAtual.servico}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Região do Corpo</span>
-                        <strong>{docAtual.regiaoCorpo || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 block">Descrição</span>
-                        <strong>{docAtual.descricaoProcedimento || '-'}</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-3">
-                      3. Avaliação de Saúde
-                    </h4>
-                    <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                      {docAtual.respostas.map((item) => (
-                        <div
-                          key={item.id}
-                          className="px-3.5 py-2.5 flex justify-between items-start gap-3 odd:bg-gray-50/50"
-                        >
-                          <div>
-                            <p className="text-gray-800 font-medium">
-                              {item.id}. {item.texto}
-                            </p>
-                            {item.obs && (
-                              <p className="text-[11px] text-blue-700 mt-0.5">Obs: {item.obs}</p>
-                            )}
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
-                              item.resposta === 'Sim'
-                                ? 'bg-red-100 text-red-700'
-                                : item.resposta === 'Não'
-                                ? 'bg-green-100 text-green-700'
-                                : 'bg-gray-200 text-gray-600'
-                            }`}
-                          >
-                            {item.resposta}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b pb-1.5 mb-2">
-                      4. Termo e Assinatura
-                    </h4>
-                    <p className="text-[11px] text-gray-500 leading-relaxed mb-4">
-                      {TERMOS_TEXTO}
-                    </p>
-                    <div className="border border-gray-200 rounded-xl p-4 text-center bg-gray-50/50">
-                      {docAtual.assinaturaImg ? (
-                        <img
-                          src={docAtual.assinaturaImg}
-                          alt="Assinatura"
-                          className="h-16 mx-auto object-contain mb-2"
-                        />
-                      ) : (
-                        <p className="text-xs italic text-gray-500 py-4">
-                          {docAtual.assinaturaTipo}
-                        </p>
-                      )}
-                      <div className="w-56 mx-auto border-t border-gray-400 pt-1.5">
-                        <p className="font-bold text-gray-800">
-                          {docAtual.nome || 'Assinatura do Cliente'}
-                        </p>
-                        <p className="text-[10px] text-gray-400">
-                          {new Date().toLocaleString('pt-BR')}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {mostrarDocumento && (
+        <ModalDocumentoFicha
+          dados={montarDadosDocumento()}
+          onFechar={() => setMostrarDocumento(false)}
+        />
       )}
     </>
   );

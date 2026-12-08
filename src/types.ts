@@ -30,6 +30,12 @@ export type SessaoHistorico = {
   materiais?: string;
 };
 
+export type RespostaSaudeItem = {
+  pergunta: string;
+  resposta: 'Sim' | 'Não';
+  obs?: string;
+};
+
 export type ClientePerfil = {
   id: number;
   nome: string;
@@ -56,14 +62,14 @@ export type ClientePerfil = {
     estudio: string;
     descricao: string;
     data: string;
+    fotoRef?: string;
   };
   alertasSaude: string[];
-  respostasResumo: {
-    pergunta: string;
-    resposta: 'Sim' | 'Não';
-    obs?: string;
-  }[];
+  respostasResumo: RespostaSaudeItem[];
   assinaturaTipo: string;
   assinaturaImg?: string | null;
+  fotoCliente?: string | null;
+  docFrente?: string | null;
+  docVerso?: string | null;
   sessoes: SessaoHistorico[];
 };

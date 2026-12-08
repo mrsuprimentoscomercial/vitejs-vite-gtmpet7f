@@ -4,11 +4,18 @@ import { useNotificacao } from './Notificacao';
 import FichaAnamneseForm, { PERGUNTAS_SAUDE } from './FichaAnamneseForm';
 import { clienteParaDocumento, ModalDocumentoFicha } from './DocumentoFicha';
 import { extrairDadosFichaPdf, type DadosFichaImportada } from './importarFichaPdf';
+import {
+  calcularDiasDesde,
+  formatarTelefone,
+  paraLinkWhatsApp,
+  parseDataSessao,
+} from './utilsCompartilhados';
 import type { ClientePerfil, SessaoHistorico } from './types';
 
 interface ClientesProps {
   clientes: ClientePerfil[];
   setClientes: React.Dispatch<React.SetStateAction<ClientePerfil[]>>;
+  userId?: string;
   clienteInicialNome?: string;
   onLimparFoco?: () => void;
   onVoltarOrigem?: () => void;
@@ -16,45 +23,6 @@ interface ClientesProps {
 
 const isFichaPendente = (cli: ClientePerfil) =>
   cli.respostasResumo.length === 0 || cli.assinaturaTipo === 'Pendente de preenchimento';
-
-const parseDataSessao = (dataStr: string): Date | null => {
-  if (!dataStr) return null;
-  const limpo = dataStr.trim();
-
-  if (limpo.includes('/')) {
-    const partes = limpo.split('/');
-    if (partes.length === 3) {
-      const d = new Date(Number(partes[2]), Number(partes[1]) - 1, Number(partes[0]));
-      if (!isNaN(d.getTime())) return d;
-    }
-  }
-
-  if (limpo.includes('-')) {
-    const partes = limpo.split('-');
-    if (partes.length === 3) {
-      const d = new Date(Number(partes[0]), Number(partes[1]) - 1, Number(partes[2]));
-      if (!isNaN(d.getTime())) return d;
-    }
-  }
-
-  return null;
-};
-
-const calcularDiasCicatrizacao = (dataStr: string): number | null => {
-  const dataSessao = parseDataSessao(dataStr);
-  if (!dataSessao) return null;
-
-  const agora = new Date();
-  const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
-  const inicioSessao = new Date(
-    dataSessao.getFullYear(),
-    dataSessao.getMonth(),
-    dataSessao.getDate()
-  ).getTime();
-
-  const diff = Math.floor((inicioHoje - inicioSessao) / (1000 * 60 * 60 * 24));
-  return Math.max(0, diff);
-};
 
 const obterUltimaSessao = (sessoes: SessaoHistorico[]): SessaoHistorico | null => {
   if (!sessoes || sessoes.length === 0) return null;
@@ -79,7 +47,7 @@ const Icone = ({ tipo, className = 'w-4 h-4' }: { tipo: string; className?: stri
     stroke: 'currentColor',
     strokeWidth: 2,
     strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const
+    strokeLinejoin: 'round' as const,
   };
 
   switch (tipo) {
@@ -242,7 +210,7 @@ const PONTOS_SELO_ESTRELADO = Array.from({ length: 32 }, (_, i) => {
 
 const SeloCicatrizada = ({
   dias,
-  tamanho = 'sm'
+  tamanho = 'sm',
 }: {
   dias: number;
   tamanho?: 'sm' | 'md';
@@ -274,7 +242,6 @@ const SeloCicatrizada = ({
             <stop offset="100%" stopColor="#059669" />
           </linearGradient>
         </defs>
-
         <polygon
           points={PONTOS_SELO_ESTRELADO}
           fill={`url(#${gradCorpoId})`}
@@ -282,17 +249,7 @@ const SeloCicatrizada = ({
           strokeWidth="1.4"
           strokeLinejoin="round"
         />
-
-        <circle
-          cx="24"
-          cy="24"
-          r="14.2"
-          fill="none"
-          stroke="#064e3b"
-          strokeOpacity="0.35"
-          strokeWidth="1.4"
-        />
-
+        <circle cx="24" cy="24" r="14.2" fill="none" stroke="#064e3b" strokeOpacity="0.35" strokeWidth="1.4" />
         <circle
           cx="24"
           cy="24"
@@ -303,7 +260,6 @@ const SeloCicatrizada = ({
           strokeWidth="1.1"
           strokeDasharray="2.2 1.8"
         />
-
         <path
           d="M 16 15.5 A 10 10 0 0 1 31 15"
           fill="none"
@@ -312,7 +268,6 @@ const SeloCicatrizada = ({
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-
         <polyline
           points="17.8 24.5 22.1 28.8 30.5 19.8"
           fill="none"
@@ -327,33 +282,25 @@ const SeloCicatrizada = ({
 };
 
 const enviarLembreteRetoqueWhatsApp = (nome: string, telefone: string, dias: number) => {
-  const foneLimpo = (telefone || '').replace(/\D/g, '');
-  if (!foneLimpo) return;
-  const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
+  if (!(telefone || '').replace(/\D/g, '')) return;
   const primeiroNome = nome.trim().split(' ')[0] || nome;
-  const msg = encodeURIComponent(
-    `Olá ${primeiroNome}! Tudo bem? Sua tattoo já completou ${dias} dias de cicatrização! Passando para lembrar que o prazo para agendamento do retoque é de até 30 dias. Como ela está ficando? Se precisar de algum retoque, já podemos deixar seu horário reservado!`
-  );
-  window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
+  const texto = `Olá ${primeiroNome}! Tudo bem? Sua tattoo já completou ${dias} dias de cicatrização! Passando para lembrar que o prazo para agendamento do retoque é de até 30 dias. Como ela está ficando? Se precisar de algum retoque, já podemos deixar seu horário reservado!`;
+  window.open(paraLinkWhatsApp(telefone, texto), '_blank');
 };
 
 const BarraCicatrizacao = ({
   dataSessao,
   ocultarApos45Dias = false,
   clienteNome,
-  clienteTelefone
+  clienteTelefone,
 }: {
   dataSessao: string;
   ocultarApos45Dias?: boolean;
   clienteNome?: string;
   clienteTelefone?: string;
 }) => {
-  const dias = calcularDiasCicatrizacao(dataSessao);
-  if (dias === null) return null;
-
-  if (dias >= 45 && ocultarApos45Dias) {
-    return null;
-  }
+  const dias = calcularDiasDesde(dataSessao);
+  if (dias === null || (dias >= 45 && ocultarApos45Dias)) return null;
 
   if (dias >= 45) {
     return (
@@ -361,12 +308,8 @@ const BarraCicatrizacao = ({
         <div className="flex items-center gap-2">
           <SeloCicatrizada dias={dias} tamanho="md" />
           <div>
-            <p className="text-xs font-bold text-emerald-800 leading-tight">
-              Tattoo 100% Cicatrizada
-            </p>
-            <p className="text-[11px] text-gray-500">
-              Ciclo concluído • {dias} dias desde o procedimento
-            </p>
+            <p className="text-xs font-bold text-emerald-800 leading-tight">Tattoo 100% Cicatrizada</p>
+            <p className="text-[11px] text-gray-500">Ciclo concluído • {dias} dias desde o procedimento</p>
           </div>
         </div>
       </div>
@@ -375,7 +318,6 @@ const BarraCicatrizacao = ({
 
   const porcentagem = Math.min(100, Math.round((dias / 30) * 100));
   const largura = dias === 0 ? 4 : porcentagem;
-
   const hueFinal = Math.round((porcentagem / 100) * 145);
   const hueInicial = Math.max(0, hueFinal - 22);
   const corFundoBarra =
@@ -396,13 +338,11 @@ const BarraCicatrizacao = ({
         <span className="text-gray-500 font-medium">
           {dias >= 30 ? (
             <>
-              Cicatrização:{' '}
-              <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
+              Cicatrização: <strong className="text-emerald-700">Concluída ({dias} dias)</strong>
             </>
           ) : (
             <>
-              Dias para cicatrização:{' '}
-              <strong className="text-gray-800">{dias} de 30 dias</strong>
+              Dias para cicatrização: <strong className="text-gray-800">{dias} de 30 dias</strong>
             </>
           )}
         </span>
@@ -417,7 +357,6 @@ const BarraCicatrizacao = ({
           />
         </div>
 
-        {/* Marco de 7 dias (23.33%) */}
         <div
           className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
           style={{ left: '23.33%' }}
@@ -425,27 +364,18 @@ const BarraCicatrizacao = ({
         >
           <span
             className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
-              dias >= 30
-                ? 'bg-emerald-600'
-                : dias >= 7
-                ? 'bg-amber-500'
-                : 'bg-gray-400'
+              dias >= 30 ? 'bg-emerald-600' : dias >= 7 ? 'bg-amber-500' : 'bg-gray-400'
             }`}
           />
           <span
             className={`text-[9px] font-bold leading-none mt-0.5 ${
-              dias >= 30
-                ? 'text-emerald-700'
-                : dias >= 7
-                ? 'text-amber-700'
-                : 'text-gray-400'
+              dias >= 30 ? 'text-emerald-700' : dias >= 7 ? 'text-amber-700' : 'text-gray-400'
             }`}
           >
             7d
           </span>
         </div>
 
-        {/* Marco de 20 dias (66.67%) - Aviso para agendar retoque antes dos 30d */}
         <div
           className="absolute top-0 flex flex-col items-center -translate-x-1/2 pointer-events-none"
           style={{ left: '66.67%' }}
@@ -453,20 +383,12 @@ const BarraCicatrizacao = ({
         >
           <span
             className={`w-1.5 h-3.5 rounded-full border border-white shadow-2xs ${
-              dias >= 30
-                ? 'bg-emerald-600'
-                : dias >= 20
-                ? 'bg-blue-600'
-                : 'bg-gray-400'
+              dias >= 30 ? 'bg-emerald-600' : dias >= 20 ? 'bg-blue-600' : 'bg-gray-400'
             }`}
           />
           <span
             className={`text-[9px] font-bold leading-none mt-0.5 ${
-              dias >= 30
-                ? 'text-emerald-700'
-                : dias >= 20
-                ? 'text-blue-700'
-                : 'text-gray-400'
+              dias >= 30 ? 'text-emerald-700' : dias >= 20 ? 'text-blue-700' : 'text-gray-400'
             }`}
           >
             20d
@@ -520,22 +442,13 @@ const PALETA_AVATAR = [
   'bg-amber-100 text-amber-800 border-amber-200',
   'bg-rose-100 text-rose-700 border-rose-200',
   'bg-cyan-100 text-cyan-800 border-cyan-200',
-  'bg-indigo-100 text-indigo-700 border-indigo-200'
+  'bg-indigo-100 text-indigo-700 border-indigo-200',
 ];
 
 const obterCorAvatar = (nome: string) => {
   let soma = 0;
-  for (let i = 0; i < nome.length; i++) {
-    soma += nome.charCodeAt(i);
-  }
+  for (let i = 0; i < nome.length; i++) soma += nome.charCodeAt(i);
   return PALETA_AVATAR[soma % PALETA_AVATAR.length];
-};
-
-const formatarTelefone = (fone: string) => {
-  const nums = (fone || '').replace(/\D/g, '');
-  if (nums.length === 11) return `(${nums.slice(0, 2)}) ${nums.slice(2, 7)}-${nums.slice(7)}`;
-  if (nums.length === 10) return `(${nums.slice(0, 2)}) ${nums.slice(2, 6)}-${nums.slice(6)}`;
-  return fone;
 };
 
 const formatarInsta = (insta: string) => {
@@ -575,24 +488,21 @@ const montarPayloadBanco = (dados: any, status: string, base?: ClientePerfil) =>
   alertas_saude: dados.alertasSaude || [],
   respostas_resumo: dados.respostasResumo || [],
   assinatura_tipo: dados.assinaturaTipo,
-  assinatura_img: dados.assinaturaImg || null
+  assinatura_img: dados.assinaturaImg || null,
 });
 
 const enviarWhatsAppCliente = (cli: ClientePerfil) => {
-  const foneLimpo = cli.telefone.replace(/\D/g, '');
-  const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
-  const msg = encodeURIComponent(
-    `Olá ${cli.nome}! Tudo bem? Aqui está a sua cópia atualizada da Ficha de Anamnese e comprovante de sessões no estúdio *BaiersArt Tattoo*. Qualquer dúvida sobre os cuidados, estou à disposição!`
-  );
-  window.open(`https://wa.me/${numeroDDI}?text=${msg}`, '_blank');
+  const texto = `Olá ${cli.nome}! Tudo bem? Aqui está a sua cópia atualizada da Ficha de Anamnese e comprovante de sessões no estúdio *BaiersArt Tattoo*. Qualquer dúvida sobre os cuidados, estou à disposição!`;
+  window.open(paraLinkWhatsApp(cli.telefone, texto), '_blank');
 };
 
 export default function Clientes({
   clientes,
   setClientes,
+  userId,
   clienteInicialNome,
   onLimparFoco,
-  onVoltarOrigem
+  onVoltarOrigem,
 }: ClientesProps) {
   const { aviso, confirmar } = useNotificacao();
 
@@ -602,30 +512,23 @@ export default function Clientes({
   const [busca, setBusca] = useState('');
   const [verDocumento, setVerDocumento] = useState(false);
 
-  // Estados do Importador de Ficha PDF
   const inputPdfRef = useRef<HTMLInputElement>(null);
   const destinoImportacaoRef = useRef<'novo' | 'existente'>('novo');
   const [importandoPdf, setImportandoPdf] = useState(false);
   const [dadosPdfImportado, setDadosPdfImportado] = useState<DadosFichaImportada | null>(null);
 
-  // Estados do Card de Briefing / Pré-Orçamento
   const [valorOrcamentoInput, setValorOrcamentoInput] = useState('');
   const [incluirSinalMsg, setIncluirSinalMsg] = useState(true);
   const [salvandoOrcamento, setSalvandoOrcamento] = useState(false);
   const [fotoRefAmpliada, setFotoRefAmpliada] = useState<string | null>(null);
 
   useEffect(() => {
-    if (clienteAtivo?.orcamentoPendente) {
-      const val = clienteAtivo.orcamentoPendente.valor;
-      setValorOrcamentoInput(val && val > 0 ? String(val) : '');
-    } else {
-      setValorOrcamentoInput('');
-    }
+    const val = clienteAtivo?.orcamentoPendente?.valor;
+    setValorOrcamentoInput(val && val > 0 ? String(val) : '');
   }, [clienteAtivo]);
 
   useEffect(() => {
     if (!clienteInicialNome) return;
-
     const termo = clienteInicialNome.toLowerCase();
     const encontrado = clientes.find((c) => c.nome.toLowerCase() === termo);
     if (encontrado) {
@@ -658,6 +561,17 @@ export default function Clientes({
 
     return { leads: listaLeads, fidelizados: listaFidelizados };
   }, [clientes, busca]);
+
+  const copiarLinkPublico = async (parametro: 'ficha' | 'orcamento', rotulo: string) => {
+    const sufixoUser = userId ? `&u=${encodeURIComponent(userId)}` : '';
+    const url = `${window.location.origin}/?${parametro}${sufixoUser}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      aviso(`Link de ${rotulo} copiado para a área de transferência!`, 'sucesso');
+    } catch {
+      aviso(`Copie manualmente: ${url}`, 'info');
+    }
+  };
 
   const abrirSeletorImportarPdf = (destino: 'novo' | 'existente') => {
     destinoImportacaoRef.current = destino;
@@ -702,9 +616,7 @@ export default function Clientes({
 
   const abrirPerfilCliente = (cli: ClientePerfil) => {
     setClienteAtivo(cli);
-    setAbaPerfil(
-      isFichaPendente(cli) ? 'anamnese' : cli.sessoes.length > 0 ? 'sessoes' : 'anamnese'
-    );
+    setAbaPerfil(isFichaPendente(cli) || cli.sessoes.length === 0 ? 'anamnese' : 'sessoes');
     setModo('perfil');
   };
 
@@ -715,18 +627,16 @@ export default function Clientes({
       textoConfirmar: 'Sim, excluir',
       onConfirmar: async () => {
         const { error } = await supabase.from('clientes').delete().eq('id', cli.id);
-
         if (error) {
           aviso(`Erro ao excluir no banco: ${error.message}`, 'erro');
           return;
         }
-
         setClientes((prev) => prev.filter((c) => c.id !== cli.id));
         setClienteAtivo(null);
         if (onVoltarOrigem) onVoltarOrigem();
         else setModo('lista');
         aviso('Cadastro removido com sucesso.', 'sucesso');
-      }
+      },
     });
   };
 
@@ -739,10 +649,7 @@ export default function Clientes({
     }
 
     setSalvandoOrcamento(true);
-    const novoOrcamento = {
-      ...clienteAtivo.orcamentoPendente,
-      valor: valorNum
-    };
+    const novoOrcamento = { ...clienteAtivo.orcamentoPendente, valor: valorNum };
 
     const { error } = await supabase
       .from('clientes')
@@ -756,10 +663,7 @@ export default function Clientes({
       return;
     }
 
-    const atualizado: ClientePerfil = {
-      ...clienteAtivo,
-      orcamentoPendente: novoOrcamento
-    };
+    const atualizado: ClientePerfil = { ...clienteAtivo, orcamentoPendente: novoOrcamento };
     setClientes((prev) => prev.map((c) => (c.id === atualizado.id ? atualizado : c)));
     setClienteAtivo(atualizado);
     aviso('Valor do orçamento atualizado!', 'sucesso');
@@ -767,8 +671,6 @@ export default function Clientes({
 
   const enviarOrcamentoWhatsApp = () => {
     if (!clienteAtivo?.orcamentoPendente) return;
-    const foneLimpo = clienteAtivo.telefone.replace(/\D/g, '');
-    const numeroDDI = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
     const primeiroNome = clienteAtivo.nome.split(' ')[0];
     const valorNum = parseFloat(valorOrcamentoInput) || clienteAtivo.orcamentoPendente.valor || 0;
     const desc =
@@ -783,18 +685,22 @@ export default function Clientes({
         const valorSinal = valorNum * 0.3;
         texto += ` Para reservar o horário, trabalhamos com um sinal de 30% (*R$ ${valorSinal.toFixed(2)}*), que é abatido do valor total no dia.`;
       } else {
-        texto += ` O pagamento pode ser feito diretamente no dia da sessão.`;
+        texto += ' O pagamento pode ser feito diretamente no dia da sessão.';
       }
-      texto += ` Vamos agendar seu horário?`;
+      texto += ' Vamos agendar seu horário?';
     } else {
       texto = `Olá ${primeiroNome}! Tudo bem? Recebi seu pedido de orçamento (${desc}) aqui no estúdio *BaiersArt Tattoo*. Podemos alinhar alguns detalhes para eu te passar o valor certinho?`;
     }
 
-    window.open(`https://wa.me/${numeroDDI}?text=${encodeURIComponent(texto)}`, '_blank');
+    window.open(paraLinkWhatsApp(clienteAtivo.telefone, texto), '_blank');
   };
 
   const salvarNovaFichaNoBanco = async (novoCli: any) => {
-    const payload = { ...montarPayloadBanco(novoCli, 'Ficha Preenchida'), tipo: 'novo' };
+    const payload = {
+      ...(userId ? { user_id: userId } : {}),
+      ...montarPayloadBanco(novoCli, 'Ficha Preenchida'),
+      tipo: 'novo',
+    };
     const { data, error } = await supabase.from('clientes').insert(payload).select().single();
 
     if (error || !data) {
@@ -827,7 +733,7 @@ export default function Clientes({
       respostasResumo: novoCli.respostasResumo || [],
       assinaturaTipo: novoCli.assinaturaTipo,
       assinaturaImg: novoCli.assinaturaImg,
-      sessoes: []
+      sessoes: [],
     };
 
     setDadosPdfImportado(null);
@@ -881,7 +787,7 @@ export default function Clientes({
       alertasSaude: dadosFicha.alertasSaude || [],
       respostasResumo: dadosFicha.respostasResumo || [],
       assinaturaTipo: dadosFicha.assinaturaTipo,
-      assinaturaImg: dadosFicha.assinaturaImg
+      assinaturaImg: dadosFicha.assinaturaImg,
     };
 
     setDadosPdfImportado(null);
@@ -903,7 +809,7 @@ export default function Clientes({
     const foneFormatado = formatarTelefone(cli.telefone);
     const instaFormatado = formatarInsta(cli.instagram);
     const ultimaSessao = !isLead ? obterUltimaSessao(cli.sessoes) : null;
-    const diasUltimaSessao = ultimaSessao ? calcularDiasCicatrizacao(ultimaSessao.data) : null;
+    const diasUltimaSessao = ultimaSessao ? calcularDiasDesde(ultimaSessao.data) : null;
 
     return (
       <div
@@ -965,7 +871,6 @@ export default function Clientes({
 
   return (
     <div className="space-y-6 pb-8 animate-in fade-in max-w-4xl mx-auto">
-      {/* INPUT OCULTO COMPARTILHADO PARA IMPORTAR FICHA EM PDF */}
       <input
         ref={inputPdfRef}
         type="file"
@@ -974,7 +879,6 @@ export default function Clientes({
         className="hidden"
       />
 
-      {/* MODO 1: LISTA DE CLIENTES E LEADS */}
       {modo === 'lista' && (
         <div className="space-y-6">
           <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
@@ -1031,9 +935,7 @@ export default function Clientes({
               <p className="text-sm text-blue-600">Envie o link para o cliente preencher de casa.</p>
             </div>
             <button
-              onClick={() =>
-                aviso('Link da ficha online copiado para a área de transferência!', 'sucesso')
-              }
+              onClick={() => copiarLinkPublico('ficha', 'ficha online')}
               className="inline-flex items-center gap-1.5 bg-white border border-blue-200 text-blue-700 px-4 py-2 rounded-lg shadow-sm hover:bg-blue-50 font-medium text-sm transition-colors shrink-0"
             >
               <Icone tipo="link" className="w-4 h-4" />
@@ -1049,10 +951,7 @@ export default function Clientes({
               </p>
             </div>
             <button
-              onClick={() => {
-                navigator.clipboard.writeText(`${window.location.origin}/?orcamento`);
-                aviso('Link de orçamento copiado para a área de transferência!', 'sucesso');
-              }}
+              onClick={() => copiarLinkPublico('orcamento', 'orçamento')}
               className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 text-emerald-700 px-4 py-2 rounded-lg shadow-sm hover:bg-emerald-50 font-medium text-sm transition-colors shrink-0"
             >
               <Icone tipo="link" className="w-4 h-4" />
@@ -1086,7 +985,6 @@ export default function Clientes({
         </div>
       )}
 
-      {/* MODO 2: NOVA FICHA DE ANAMNESE COMPLETA */}
       {modo === 'nova_ficha' && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
           <div className="flex items-center justify-between gap-3 border-b pb-4 mb-6 flex-wrap">
@@ -1127,7 +1025,6 @@ export default function Clientes({
         </div>
       )}
 
-      {/* MODO 2B: PREENCHER FICHA DE CLIENTE EXISTENTE */}
       {modo === 'preencher_existente' && clienteAtivo && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 animate-in fade-in">
           <div className="flex items-center justify-between gap-3 border-b pb-4 mb-6 flex-wrap">
@@ -1176,7 +1073,6 @@ export default function Clientes({
         </div>
       )}
 
-      {/* MODO 3: DOSSIÊ DO CLIENTE */}
       {modo === 'perfil' && clienteAtivo && (
         <div className="space-y-5 animate-in slide-in-from-right-4">
           <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm space-y-4">
@@ -1618,9 +1514,7 @@ export default function Clientes({
                       <div>
                         <p className="text-sm font-medium text-gray-800">{item.pergunta}</p>
                         {item.obs && (
-                          <p className="text-xs text-blue-700 font-medium mt-0.5">
-                            Obs: {item.obs}
-                          </p>
+                          <p className="text-xs text-blue-700 font-medium mt-0.5">Obs: {item.obs}</p>
                         )}
                       </div>
                       <span

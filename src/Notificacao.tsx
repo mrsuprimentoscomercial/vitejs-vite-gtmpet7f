@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useMemo,
+} from 'react';
 
 type TipoAviso = 'sucesso' | 'erro' | 'aviso' | 'info';
 
@@ -6,6 +14,7 @@ type AvisoItem = {
   id: number;
   mensagem: string;
   tipo: TipoAviso;
+  expiraEm: number;
 };
 
 type ConfigConfirmacao = {
@@ -27,14 +36,14 @@ const ESTILOS_AVISO: Record<TipoAviso, string> = {
   sucesso: 'bg-emerald-950/95 text-emerald-50 border-emerald-500/40',
   erro: 'bg-red-950/95 text-red-50 border-red-500/40',
   aviso: 'bg-amber-950/95 text-amber-50 border-amber-500/40',
-  info: 'bg-slate-900/95 text-white border-blue-400/40'
+  info: 'bg-slate-900/95 text-white border-blue-400/40',
 };
 
 const PONTOS_AVISO: Record<TipoAviso, string> = {
   sucesso: 'bg-emerald-400',
   erro: 'bg-red-400',
   aviso: 'bg-amber-400',
-  info: 'bg-blue-400'
+  info: 'bg-blue-400',
 };
 
 export function NotificacaoProvider({ children }: { children: React.ReactNode }) {
@@ -47,14 +56,29 @@ export function NotificacaoProvider({ children }: { children: React.ReactNode })
     setAvisos((prev) => prev.filter((a) => a.id !== id));
   }, []);
 
-  const aviso = useCallback(
-    (mensagem: string, tipo: TipoAviso = 'info') => {
-      const id = idRef.current++;
-      setAvisos((prev) => [...prev.slice(-3), { id, mensagem, tipo }]);
-      setTimeout(() => removerAviso(id), 3500);
-    },
-    [removerAviso]
-  );
+  useEffect(() => {
+    if (avisos.length === 0) return;
+    const intervalId = window.setInterval(() => {
+      const agora = Date.now();
+      setAvisos((prev) => prev.filter((a) => a.expiraEm > agora));
+    }, 250);
+    return () => window.clearInterval(intervalId);
+  }, [avisos.length]);
+
+  useEffect(() => {
+    if (!confirmacao || executando) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmacao(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmacao, executando]);
+
+  const aviso = useCallback((mensagem: string, tipo: TipoAviso = 'info') => {
+    const id = idRef.current++;
+    const expiraEm = Date.now() + 3500;
+    setAvisos((prev) => [...prev.slice(-3), { id, mensagem, tipo, expiraEm }]);
+  }, []);
 
   const confirmar = useCallback((config: ConfigConfirmacao) => {
     setConfirmacao(config);
@@ -71,11 +95,12 @@ export function NotificacaoProvider({ children }: { children: React.ReactNode })
     }
   };
 
+  const valorContexto = useMemo(() => ({ aviso, confirmar }), [aviso, confirmar]);
+
   return (
-    <Contexto.Provider value={{ aviso, confirmar }}>
+    <Contexto.Provider value={valorContexto}>
       {children}
 
-      {/* AVISOS DENTRO DO APP (TOASTS) */}
       <div className="fixed top-20 right-4 left-4 sm:left-auto sm:w-96 z-[70] flex flex-col gap-2 pointer-events-none">
         {avisos.map((item) => (
           <div
@@ -90,7 +115,6 @@ export function NotificacaoProvider({ children }: { children: React.ReactNode })
         ))}
       </div>
 
-      {/* MODAL DE CONFIRMAÇÃO DENTRO DO APP */}
       {confirmacao && (
         <div
           onClick={() => !executando && setConfirmacao(null)}

@@ -4,23 +4,25 @@ import { supabase } from './supabaseClient';
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
   const fazerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const emailLimpo = email.trim();
+    if (!emailLimpo || !password) return;
+
     setCarregando(true);
     setErro('');
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password
+        email: emailLimpo,
+        password,
       });
 
-      if (error) {
-        setErro('E-mail ou senha incorretos.');
-      }
+      if (error) setErro('E-mail ou senha incorretos.');
     } catch {
       setErro('Erro de conexão. Tente novamente.');
     } finally {
@@ -56,16 +58,26 @@ export default function Login() {
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Senha</label>
-            <input
-              type="password"
-              required
-              disabled={carregando}
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-            />
+            <div className="relative">
+              <input
+                type={mostrarSenha ? 'text' : 'password'}
+                required
+                disabled={carregando}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full p-3 pr-16 bg-gray-50 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setMostrarSenha((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400 hover:text-gray-700"
+              >
+                {mostrarSenha ? 'Ocultar' : 'Ver'}
+              </button>
+            </div>
           </div>
 
           {erro && (
