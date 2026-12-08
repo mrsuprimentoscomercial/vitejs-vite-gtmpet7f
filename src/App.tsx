@@ -1189,11 +1189,17 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             onClick={() => navegarPara('sessao')}
-            className="flex items-center justify-center w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg -mt-6 hover:bg-blue-700 hover:scale-105 transition-all"
+            className="flex flex-col items-center justify-center -mt-7 group"
             title="Nova Sessão"
           >
-            <Icone tipo="mais" className="w-6 h-6" />
+            <span className="flex items-center justify-center w-14 h-14 bg-gray-900 text-white rounded-full shadow-lg ring-4 ring-white group-hover:bg-black group-hover:scale-105 group-active:scale-95 transition-all">
+              <Icone tipo="mais" className="w-6 h-6" />
+            </span>
+            <span className="text-xs font-bold text-gray-800 mt-1">
+              Sessão
+            </span>
           </button>
 
           <button

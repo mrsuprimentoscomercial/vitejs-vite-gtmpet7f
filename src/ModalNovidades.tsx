@@ -17,9 +17,43 @@ export interface VersaoSistema {
 // SEMPRE QUE LANÇAR UMA ATUALIZAÇÃO NOVA, ADICIONE UM NOVO BLOCO NO TOPO DESTA LISTA:
 export const HISTORICO_VERSOES: VersaoSistema[] = [
   {
+    versao: 'v1.4.0',
+    dataHora: '08/12/2026 10:55',
+    destaque: true,
+    itens: [
+      {
+        id: 'v140-1',
+        titulo: 'Agenda do Estúdio > Mapa Expansível em Grade (15 e 30 Dias)',
+        resumo:
+          'O botão Mapa ao lado da Visão Geral agora expande a própria fila de dias em linhas contínuas, eliminando a barra de rolagem lateral.',
+        detalhes:
+          'Ao expandir, você visualiza 15 ou 30 dias de uma vez no mesmo padrão compacto, com legenda dos estúdios (Baiersart e Red Fox), setas para avançar períodos e a lista de horários do dia logo abaixo.'
+      },
+      {
+        id: 'v140-2',
+        titulo: 'Agenda do Estúdio > Editar Agendamentos e Sincronizar Cadastro',
+        resumo:
+          'Novo botão "Editar Agendamento" ao tocar em um horário marcado para alterar data, hora, estúdio, procedimento ou telefone sem precisar recriar.',
+        detalhes:
+          'Qualquer correção feita no nome, WhatsApp ou descrição do procedimento já atualiza automaticamente a ficha vinculada na carteira de Clientes.'
+      },
+      {
+        id: 'v140-3',
+        titulo: 'Navegação Inferior > Novo Botão Central "Sessão"',
+        resumo:
+          'O botão central da barra inferior ganhou visual grafite com a legenda "Sessão", diferenciando claramente o início de um trabalho na bancada do botão azul de agendamento.'
+      },
+      {
+        id: 'v140-4',
+        titulo: 'Cabeçalho > Menu Rápido da Conta pelas Iniciais',
+        resumo:
+          'Toque no círculo com as iniciais do seu usuário no canto superior esquerdo para conferir os dados da conta conectada e acessar a opção de sair com rapidez.'
+      }
+    ]
+  },
+  {
     versao: 'v1.3.0',
     dataHora: '07/12/2026 15:40',
-    destaque: true,
     itens: [
       {
         id: 'v130-1',
