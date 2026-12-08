@@ -5,7 +5,7 @@ export interface PerguntaSaudeConfig {
   
   export interface DadosFichaImportada {
     arquivoNome: string;
-    estudio: 'Baiersart' | 'Red Fox';
+    estudio: string;
     nome: string;
     cpf: string;
     rg: string;
@@ -516,7 +516,7 @@ export interface PerguntaSaudeConfig {
     const textoNorm = normalizar(textoCompleto);
   
     // Detecta o estúdio
-    const estudio: 'Baiersart' | 'Red Fox' = textoNorm.includes('red fox')
+    const estudio: string = textoNorm.includes('red fox')
       ? 'Red Fox'
       : 'Baiersart';
   

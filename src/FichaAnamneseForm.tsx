@@ -5,7 +5,7 @@ import type { DadosFichaImportada } from './importarFichaPdf';
 interface FichaProps {
   nomeInicial?: string;
   telefoneInicial?: string;
-  estudioPadrao?: 'Baiersart' | 'Red Fox';
+  estudioPadrao?: string;
   dadosImportados?: DadosFichaImportada | null;
   onSalvarConcluir?: (dadosCliente: any) => void | Promise<void>;
   onCancelar?: () => void;
@@ -51,7 +51,7 @@ const INPUT_CLASS =
   'w-full p-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm';
 
 type DadosDocumento = {
-  estudio: 'Baiersart' | 'Red Fox';
+  estudio: string;
   nome: string;
   cpf: string;
   rg: string;
@@ -221,7 +221,7 @@ export default function FichaAnamneseForm({
   onSalvarConcluir,
   onCancelar
 }: FichaProps) {
-  const [estudio, setEstudio] = useState<'Baiersart' | 'Red Fox'>(
+  const [estudio, setEstudio] = useState<string>(
     dadosImportados?.estudio || estudioPadrao
   );
   const [salvando, setSalvando] = useState(false);

@@ -17,7 +17,7 @@ export type Produto = {
 export type SessaoHistorico = {
   id: number;
   data: string;
-  estudio: 'Baiersart' | 'Red Fox';
+  estudio: string;
   descricao: string;
   regiao: string;
   duracaoHoras: number;
