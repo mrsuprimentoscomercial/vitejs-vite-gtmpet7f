@@ -151,6 +151,31 @@ export default function App() {
   const avisoRef = useRef(aviso);
   avisoRef.current = aviso;
 
+  // DETECTA LINK PÚBLICO DE ORÇAMENTO E GUARDA O ID DO TATUADOR NA ABA
+  const [ehModoOrcamento] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('orcamento')) return false;
+
+    const uidUrl = params.get('u');
+    if (uidUrl) {
+      try {
+        sessionStorage.setItem('baiersart_orcamento_uid', uidUrl);
+      } catch {
+        // Storage indisponível
+      }
+    }
+    return true;
+  });
+
+  // LIMPA O CÓDIGO GIGANTE (&u=...) DA BARRA DE ENDEREÇO APÓS CARREGAR O FORMULÁRIO
+  useEffect(() => {
+    if (!ehModoOrcamento) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('u')) {
+      window.history.replaceState({}, '', '/?orcamento');
+    }
+  }, [ehModoOrcamento]);
+
   const [origemRetorno, setOrigemRetorno] = useState<'financas' | null>(null);
   const [sessaoAuth, setSessaoAuth] = useState<any>(null);
   const [verificandoAuth, setVerificandoAuth] = useState(true);
@@ -195,6 +220,11 @@ export default function App() {
   const temaEstudio2 = obterTemaCor(perfilUsuario.estudio2Cor);
 
   useEffect(() => {
+    if (ehModoOrcamento) {
+      setVerificandoAuth(false);
+      return;
+    }
+
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => setSessaoAuth(session))
@@ -213,7 +243,7 @@ export default function App() {
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [ehModoOrcamento]);
 
   useEffect(() => {
     if (!menuContaAberto) return;
@@ -227,7 +257,7 @@ export default function App() {
   }, [menuContaAberto]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || ehModoOrcamento) return;
     const chaveStorage = `baiersart_novidades_${userId}_${VERSAO_ATUAL_SISTEMA}`;
     const chaveSessaoAdiado = `baiersart_novidades_adiado_${userId}_${VERSAO_ATUAL_SISTEMA}`;
 
@@ -250,7 +280,7 @@ export default function App() {
     if (pendente && !adiadoNestaSessao && !onboardingObrigatorio) {
       setModalNovidadesAberto(true);
     }
-  }, [userId, onboardingObrigatorio]);
+  }, [userId, onboardingObrigatorio, ehModoOrcamento]);
 
   const confirmarLeituraNovidades = () => {
     if (userId) {
@@ -305,7 +335,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || ehModoOrcamento) return;
     let ativo = true;
 
     const carregarTudo = async () => {
@@ -355,10 +385,16 @@ export default function App() {
     return () => {
       ativo = false;
     };
-  }, [userId, emailUsuario, sessaoAuth?.user?.user_metadata?.nome, sessaoAuth?.user?.user_metadata?.sigla]);
+  }, [
+    userId,
+    ehModoOrcamento,
+    emailUsuario,
+    sessaoAuth?.user?.user_metadata?.nome,
+    sessaoAuth?.user?.user_metadata?.sigla,
+  ]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || ehModoOrcamento) return;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const atualizarClientes = async () => {
@@ -399,7 +435,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', aoVoltarAba);
       supabase.removeChannel(canal);
     };
-  }, [userId]);
+  }, [userId, ehModoOrcamento]);
 
   const clientesVisiveis = useMemo(
     () =>
@@ -646,7 +682,7 @@ export default function App() {
 
   const limparRascunhoAgendamento = useCallback(() => setRascunhoAgendamento(null), []);
 
-  if (new URLSearchParams(window.location.search).has('orcamento')) {
+  if (ehModoOrcamento) {
     return <FormOrcamentoPublico />;
   }
 
