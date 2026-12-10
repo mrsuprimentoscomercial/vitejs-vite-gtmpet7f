@@ -38,7 +38,7 @@ export default function FormOrcamentoPublico() {
 
     try {
       const params = new URLSearchParams(window.location.search);
-      const donoId = params.get('u');
+      const donoId = params.get('u') || sessionStorage.getItem('baiersart_orcamento_uid');
       const estudioUrl = params.get('estudio') || 'Baiersart';
       const descricaoCompleta = regiao.trim()
         ? `${ideia.trim()} (${regiao.trim()})`
